@@ -8,10 +8,14 @@
       INTEGER COUNTS(MAX_ID)
       INTEGER GIZMOID, CONTRAPTIONID, APPARATUSID
       INTEGER GIZMOCOUNT, CONTRAPTIONCOUNT, APPARATUSCOUNT
-      INTEGER*8 RESULT_PARTONE
+      INTEGER THINGAMABOBID, THINGAMAJIGID, SCREWID
+      INTEGER THINGAMABOBCOUNT, THINGAMAJIGCOUNT, SCREWCOUNT
+      INTEGER*8 RESULT_PARTONE, RESULT_PARTTWO
       DATA COUNTS /MAX_ID*0/
       DATA GIZMOID, CONTRAPTIONID, APPARATUSID /0, 0, 0/
       DATA GIZMOCOUNT, CONTRAPTIONCOUNT, APPARATUSCOUNT /0, 0, 0/
+      DATA THINGAMABOBID, THINGAMAJIGID, SCREWID /0, 0, 0/
+      DATA THINGAMABOBCOUNT, THINGAMAJIGCOUNT, SCREWCOUNT /0, 0, 0/
 
 C     Read the input file and count each value. To do that we use an
 C     array of counts.
@@ -75,4 +79,60 @@ C     Print the top three values and their counts.
 
       RESULT_PARTONE = GIZMOID * CONTRAPTIONID * APPARATUSID
       PRINT *, RESULT_PARTONE
+
+C     Part 2
+      IF (DEBUG) THEN
+         WRITE(0, '(A)') '------'
+         WRITE(0, '(A)') 'Part 2'
+         WRITE(0, '(A)') '------'
+      END IF
+C     Track the bottom three values and their counts.
+      DO 40 ID = 1, MAX_ID
+         IF (COUNTS(ID) .EQ. 0) CYCLE
+         IF ((THINGAMABOBID .EQ. 0) .OR. 
+     *   (COUNTS(ID) .LT. THINGAMABOBCOUNT)) THEN
+            SCREWID = THINGAMAJIGID
+            SCREWCOUNT = THINGAMAJIGCOUNT
+            THINGAMAJIGID = THINGAMABOBID
+            THINGAMAJIGCOUNT = THINGAMABOBCOUNT
+            THINGAMABOBID = ID
+            THINGAMABOBCOUNT = COUNTS(ID)
+            IF (DEBUG) THEN
+               WRITE(0, '(A, I5, A, I5)') 'New Thingamabob: ',
+     *            THINGAMABOBID, ' Count: ', THINGAMABOBCOUNT
+            END IF
+         ELSE IF ((THINGAMAJIGID .EQ. 0) .OR. 
+     *      (COUNTS(ID) .LT. THINGAMAJIGCOUNT)) THEN
+            SCREWID = THINGAMAJIGID
+            SCREWCOUNT = THINGAMAJIGCOUNT
+            THINGAMAJIGID = ID
+            THINGAMAJIGCOUNT = COUNTS(ID)
+            IF (DEBUG) THEN
+               WRITE(0, '(A, I5, A, I5)') 'New Thingamajig: ',
+     *            THINGAMAJIGID, ' Count: ', THINGAMAJIGCOUNT
+            END IF
+         ELSE IF ((SCREWID .EQ. 0) .OR. 
+     *      (COUNTS(ID) .LT. SCREWCOUNT)) THEN
+            SCREWID = ID
+            SCREWCOUNT = COUNTS(ID)
+            IF (DEBUG) THEN
+               WRITE(0, '(A, I5, A, I5)') 'New Screw      : ',
+     *            SCREWID, ' Count: ', SCREWCOUNT
+            END IF
+         END IF
+   40 CONTINUE
+
+C     Print the top three values and their counts.
+      IF (DEBUG) THEN
+         WRITE(0, '(A, I5, A, I5)') 'Thingamabob: ', THINGAMABOBID,
+     *      ' Count: ', THINGAMABOBCOUNT
+         WRITE(0, '(A, I5, A, I5)') 'Thingamajig: ', THINGAMAJIGID,
+     *      ' Count: ', THINGAMAJIGCOUNT
+         WRITE(0, '(A, I5, A, I5)') 'Screw      : ', SCREWID,
+     *      ' Count: ', SCREWCOUNT
+      END IF
+
+      RESULT_PARTTWO = THINGAMABOBID * THINGAMAJIGID * SCREWID
+      PRINT *, RESULT_PARTTWO
+
       END
