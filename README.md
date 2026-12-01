@@ -1,3 +1,13 @@
+## 2026 — Fortran
+
+Start with [the Fortran setup and daily workflow](2026/README.md).
+
+```powershell
+python .\2026\aoc.py new 1
+python .\2026\aoc.py run 1 --example
+python .\2026\aoc.py test 1
+```
+
 <!-- AOC TILES BEGIN -->
 <h1 align="center">
   Advent of Code - 121/500 ⭐

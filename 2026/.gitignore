@@ -1,0 +1,8 @@
+/build/
+/inputs/*
+!/inputs/.gitkeep
+/session.cookie
+/.cache/
+/examples/downloaded/
+/examples/*.txt
+__pycache__/

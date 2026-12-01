@@ -1,0 +1,38 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "AoC: run example",
+      "type": "process",
+      "command": "python",
+      "args": ["${workspaceFolder}/aoc.py", "run", "${input:day}", "--example"],
+      "group": {"kind": "build", "isDefault": true},
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "AoC: run input",
+      "type": "process",
+      "command": "python",
+      "args": ["${workspaceFolder}/aoc.py", "run", "${input:day}"],
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "AoC: create day",
+      "type": "process",
+      "command": "python",
+      "args": ["${workspaceFolder}/aoc.py", "new", "${input:day}"],
+      "problemMatcher": []
+    },
+    {
+      "label": "AoC: test all examples",
+      "type": "process",
+      "command": "python",
+      "args": ["${workspaceFolder}/aoc.py", "test"],
+      "group": "test",
+      "problemMatcher": "$gcc"
+    }
+  ],
+  "inputs": [
+    {"id": "day", "type": "promptString", "description": "Advent of Code day", "default": "1"}
+  ]
+}
