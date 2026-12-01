@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 from html.parser import HTMLParser
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -56,14 +57,33 @@ def compiler_command():
     return found
 
 
-def build(day, release=False):
+def build(day, release=False, debug=False):
     source = ROOT / "days" / f"day{day:02}.f"
     if not source.is_file():
         raise AocError(f"No day {day} yet. Run: python aoc.py new {day}")
-    return compile_program(source, f"day{day:02}", release)
+    return compile_program(source, f"day{day:02}", release, debug)
 
 
-def compile_program(source, name, release=False):
+def configured_source(source, folder, debug):
+    """Set the DEBUG parameter in a build copy, preserving the editable source."""
+    lines = source.read_bytes().splitlines(keepends=True)
+    declaration = re.fullmatch(rb" {6}LOGICAL[ \t]+DEBUG[ \t]*(?:!.*)?\r?\n?", lines[1], re.I) if len(lines) >= 3 else None
+    parameter = re.fullmatch(
+        rb"( {6}PARAMETER[ \t]*\([ \t]*DEBUG[ \t]*=[ \t]*)(\.(?:TRUE|FALSE)\.)([ \t]*\)[ \t]*(?:!.*)?\r?\n?)",
+        lines[2], re.I) if len(lines) >= 3 else None
+    if not declaration or not parameter:
+        if debug:
+            raise AocError(f"{source.name}: --debug requires line 2 to be 'LOGICAL DEBUG' "
+                           "and line 3 to be 'PARAMETER (DEBUG = .FALSE.)' in fixed form.")
+        return source
+    value = b".TRUE." if debug else b".FALSE."
+    lines[2] = parameter[1] + value + parameter[3]
+    generated = folder / source.name
+    generated.write_bytes(b"".join(lines))
+    return generated
+
+
+def compile_program(source, name, release=False, debug=False):
     folder = ROOT / "build" / ("release" if release else "debug") / name
     folder.mkdir(parents=True, exist_ok=True)
     executable = folder / (name + (".exe" if os.name == "nt" else ""))
@@ -72,7 +92,8 @@ def compile_program(source, name, release=False):
     flags += ["-O3"] if release else [
         "-g", "-O0", "-fcheck=all", "-fbacktrace", "-ffpe-trap=invalid,zero,overflow", "-ftrapv"
     ]
-    command = [compiler_command(), *flags, str(source), "-o", str(executable)]
+    compile_source = configured_source(source, folder, debug)
+    command = [compiler_command(), *flags, "-I", str(source.parent), str(compile_source), "-o", str(executable)]
     # Always rebuild so source and flag changes cannot leave a stale executable.
     result = subprocess.run(command, cwd=folder)
     if result.returncode:
@@ -83,7 +104,7 @@ def compile_program(source, name, release=False):
 def run_day(args):
     # With --stdin the program reads the terminal or the runner's incoming pipe.
     if args.stdin:
-        executable = build(args.day, args.release)
+        executable = build(args.day, args.release, args.debug)
         return subprocess.run([str(executable)], cwd=ROOT).returncode
     if args.input:
         input_file = Path(args.input).resolve()
@@ -100,7 +121,7 @@ def run_day(args):
                        f"Paste your input there or run: python aoc.py download {args.day}")
     if input_file.stat().st_size == 0:
         raise AocError(f"Input is empty: {input_file}. Paste the puzzle example or input first.")
-    executable = build(args.day, args.release)
+    executable = build(args.day, args.release, args.debug)
     start = time.perf_counter()
     with input_file.open("rb") as stream:
         result = subprocess.run([str(executable)], stdin=stream, cwd=ROOT)
@@ -303,6 +324,7 @@ def main(argv=None):
         command.add_argument("day", type=day_number)
         if name in ("build", "run"):
             command.add_argument("--release", action="store_true", help="use -O3 instead of debug checks")
+            command.add_argument("--debug", action="store_true", help="set the Fortran DEBUG parameter to .TRUE.")
         if name == "run":
             inputs = command.add_mutually_exclusive_group()
             inputs.add_argument("-e", "--example", action="store_true")
@@ -320,7 +342,7 @@ def main(argv=None):
         if args.command == "new":
             create_day(args.day)
         elif args.command == "build":
-            print(build(args.day, args.release))
+            print(build(args.day, args.release, args.debug))
         elif args.command == "run":
             return run_day(args)
         elif args.command == "test":

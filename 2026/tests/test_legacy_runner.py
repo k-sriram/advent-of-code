@@ -70,6 +70,7 @@ class RunnerChecks(unittest.TestCase):
         source = self.root / "days" / "day02.f"
         code = source.read_text()
         self.assertIn("      PROGRAM DAY02", code)
+        self.assertEqual(code.splitlines()[1:3], ["      LOGICAL DEBUG", "      PARAMETER (DEBUG = .FALSE.)"])
         self.assertNotIn("USE ", code.upper())
         self.assertNotIn("CONTAINS", code.upper())
         self.assertTrue(all(len(line) <= 72 for line in code.splitlines()))
@@ -84,6 +85,79 @@ class RunnerChecks(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, "  first\n\nlast\n")
             self.assertIn("Time:", result.stderr)
+
+    def debug_fixture(self):
+        source = self.root / "days" / "day01.f"
+        source.write_bytes(b"      PROGRAM DBGCHK\r\n"
+                           b"      LOGICAL DEBUG\r\n"
+                           b"      PARAMETER (DEBUG = .FALSE.)\r\n"
+                           b"      INTEGER N\r\n"
+                           b"      READ(*,*) N\r\n"
+                           b"      IF (DEBUG) WRITE(0,'(A)') 'DEBUG ON'\r\n"
+                           b"      WRITE(*,'(I3)') N\r\n"
+                           b"      END\r\n")
+        (self.root / "examples" / "day01.txt").write_bytes(b"123\n")
+        (self.root / "inputs" / "day01.txt").write_bytes(b"123\n")
+        return source
+
+    def test_debug_toggle_preserves_source_and_resets_on_next_run(self):
+        source = self.debug_fixture()
+        original = source.read_bytes()
+        for flags, enabled in [((), False), (("--debug",), True), ((), False)]:
+            result = self.command("run", "1", "--example", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "123\n")
+            self.assertEqual("DEBUG ON" in result.stderr, enabled)
+            self.assertEqual(source.read_bytes(), original)
+        generated = self.root / "build" / "debug" / "day01" / "day01.f"
+        self.assertEqual(generated.read_bytes(), original)
+
+    def test_debug_works_for_personal_input_custom_input_stdin_and_release(self):
+        self.debug_fixture()
+        custom = Path(self.temporary.name) / "custom input.txt"
+        custom.write_text("123\n", encoding="utf-8")
+        for flags, data in [((), None), (("--input", "custom input.txt"), None),
+                            (("--stdin",), "123\n"), (("--example", "--release"), None)]:
+            result = self.command("run", "1", "--debug", *flags, input_text=data)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "123\n")
+            self.assertIn("DEBUG ON", result.stderr)
+
+    def test_stored_true_default_is_overridden_and_header_case_is_accepted(self):
+        source = self.debug_fixture()
+        original = source.read_bytes().replace(b"LOGICAL DEBUG", b"logical debug").replace(
+            b"PARAMETER (DEBUG = .FALSE.)", b"parameter(debug=.TRUE.) ! user comment")
+        source.write_bytes(original)
+        result = self.command("run", "1", "--example")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("DEBUG ON", result.stderr)
+        result = self.command("run", "1", "--example", "--debug")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("DEBUG ON", result.stderr)
+        self.assertEqual(source.read_bytes(), original)
+
+    def test_debug_requires_conventional_header_and_build_supports_flag(self):
+        self.fixture()
+        result = self.command("build", "1", "--debug")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("line 2", result.stderr)
+        self.assertIn("line 3", result.stderr)
+        self.debug_fixture()
+        result = self.command("build", "1", "--debug")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        executable = result.stdout.strip()
+        executed = subprocess.run([executable], input="123\n", capture_output=True, text=True)
+        self.assertEqual(executed.returncode, 0, executed.stderr)
+        self.assertIn("DEBUG ON", executed.stderr)
+
+    def test_debug_copy_preserves_relative_fortran_includes(self):
+        source = self.debug_fixture()
+        source.write_bytes(source.read_bytes().replace(b"      INTEGER N", b"      INCLUDE 'value.inc'"))
+        (source.parent / "value.inc").write_text("      INTEGER N\n", encoding="utf-8")
+        result = self.command("run", "1", "--example", "--debug")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "123\n")
+        self.assertIn("DEBUG ON", result.stderr)
 
     def test_custom_input_and_incoming_stdin(self):
         self.fixture()

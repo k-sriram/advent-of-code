@@ -1,9 +1,10 @@
 # Advent of Code 2026 — FORTRAN 77 style
 
 Each solution is a standalone fixed-form `.f` program. You write all input
-reading, parsing, algorithms, and output yourself. A new day contains only a
-`PROGRAM`/`END` skeleton. The Python command runner compiles, redirects standard
-input, checks standard output, and downloads puzzle data.
+reading, parsing, algorithms, and output yourself. A new day contains a
+`PROGRAM`/`END` skeleton and a `DEBUG` constant. The Python command runner
+compiles, redirects standard input, checks standard output, and downloads puzzle
+data.
 
 ## Daily workflow
 
@@ -25,6 +26,7 @@ Other commands:
 ```powershell
 python aoc.py new 2
 python aoc.py run 1 --example
+python aoc.py run 1 --example --debug
 python aoc.py run 1 --input path/to/custom-input.txt
 python aoc.py run 1 --stdin
 python aoc.py run 1 --release
@@ -45,6 +47,29 @@ cmd /c "build\debug\day01\day01.exe < inputs\day01.txt"
 
 From the repository root, `python .\2026\aoc.py ...` or `./aoc.ps1 ...` runs the
 same commands. `new` preserves existing solutions and example files.
+
+## Program debug output
+
+Keep these declarations on physical lines 2 and 3 of each day's source:
+
+```fortran
+      LOGICAL DEBUG
+      PARAMETER (DEBUG = .FALSE.)
+```
+
+`python aoc.py run 1 --debug` compiles with `DEBUG = .TRUE.`. Without the flag,
+the compiled value is `.FALSE.`. This works with `--example`, `--input`, `--stdin`,
+and `--release`; `build 1 --debug` also supports it. You control diagnostic output
+using `IF (DEBUG)` in your program.
+
+The runner changes only the parameter value in a generated `.f` copy in the
+build folder. Your editable source keeps its contents and line endings. Includes
+beside the original source continue to work. A source without this header still
+builds normally, but `--debug` reports the missing convention. New days include
+the header automatically. Example checks compile with `DEBUG = .FALSE.`.
+
+This flag controls your program's logical constant. Compiler debug checks remain
+enabled by default, and `--release` still selects optimization.
 
 ## Language and compiler
 
