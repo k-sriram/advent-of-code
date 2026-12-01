@@ -1,139 +1,134 @@
-# Advent of Code 2026 — Fortran
+# Advent of Code 2026 — FORTRAN 77 style
 
-Puzzle solutions use modern free-form Fortran. The command runner uses Python's
-standard library and the GNU Fortran compiler; no Python packages, fpm, or CMake
-are needed. The existing 2022–2024 solutions are independent of this setup.
+Each solution is a standalone fixed-form `.f` program. You write all input
+reading, parsing, algorithms, and output yourself. A new day contains only a
+`PROGRAM`/`END` skeleton. The Python command runner compiles, redirects standard
+input, checks standard output, and downloads puzzle data.
 
-## Start here (PowerShell, repository root)
+## Daily workflow
 
-```powershell
-cd D:\Projects\advent-of-code
-python .\2026\aoc.py --help
-python .\2026\aoc.py new 1
-```
-
-Day 1 is already scaffolded. Download its example blocks, then write your solution
-in `2026/days/day01.f90`. You can also paste an example into `2026/examples/day01.txt`:
+From PowerShell:
 
 ```powershell
-python .\2026\aoc.py examples 1
-python .\2026\aoc.py examples 1 --select 1
-python .\2026\aoc.py run 1 --example
-python .\2026\aoc.py run 1 --example --part 1
-python .\2026\aoc.py run 1
-python .\2026\aoc.py run 1 --release
-python .\2026\aoc.py new 2
-python .\2026\aoc.py open 1
+cd D:\Projects\advent-of-code\2026
+python aoc.py download 1
+python aoc.py run 1
 ```
 
-The shorter `./aoc.ps1 run 1 --example` works where PowerShell permits local
-scripts. From inside `2026`, use `python aoc.py ...`. The runner finds its own
-folders regardless of the terminal's working directory. `--input path/to/file`
-selects a custom input path, relative to your current directory.
+Write your solution in `days/day01.f`. `run 1` compiles it and connects
+`inputs/day01.txt` directly to the executable's standard input. No filename or
+part arguments are passed to your program. Its stdout passes straight through;
+timing and compiler diagnostics go to stderr.
 
-Each run compiles before executing. Debug builds enable bounds/runtime checks,
-backtraces, floating-point exception traps, and signed integer overflow traps.
-`--release` uses `-O3` instead. Builds stay under `2026/build/`; the reported time
-covers execution, including process startup, without compilation. Set `FC` to
-another GNU Fortran executable/path if needed. Sources target Fortran 2018.
-
-## Personal input
-
-Either paste your input into `2026/inputs/day01.txt`, or download it:
+Other commands:
 
 ```powershell
-python .\2026\aoc.py download 1
+python aoc.py new 2
+python aoc.py run 1 --example
+python aoc.py run 1 --input path/to/custom-input.txt
+python aoc.py run 1 --stdin
+python aoc.py run 1 --release
+python aoc.py build 1
+python aoc.py open 1
 ```
 
-For downloading, put only the value of your Advent of Code `session` browser
-cookie in `2026/session.cookie`, or set the `AOC_SESSION` environment variable.
-The cookie file and personal inputs are gitignored. Downloads are cached and
-never replace an existing nonempty input. This command only fetches input; use
-the Advent of Code website to submit answers. No login is needed for local runs.
+`--stdin` reads from the terminal or from a pipe into the runner. Without it,
+the runner uses the chosen input file as stdin. `--input` paths are relative to
+the current working directory. All other paths are located relative to `aoc.py`.
+
+The executable also works by itself. After `python aoc.py build 1`, this performs
+direct stdin redirection in Windows (PowerShell does not implement `<`):
+
+```powershell
+cmd /c "build\debug\day01\day01.exe < inputs\day01.txt"
+```
+
+From the repository root, `python .\2026\aoc.py ...` or `./aoc.ps1 ...` runs the
+same commands. `new` preserves existing solutions and example files.
+
+## Language and compiler
+
+The target is FORTRAN 77 style with the common legacy extensions encountered in
+scientific codes such as TLUSTY. The [TLUSTY guide, section 2.1](https://arxiv.org/pdf/1706.01859)
+describes TLUSTY as FORTRAN 77. The locally inspected distribution uses fixed
+form, `COMMON`, `INCLUDE`, `PARAMETER`, and extensions such as `REAL*8` and
+`LOGICAL*1`.
+
+Source layout:
+
+- Columns 1–5 hold an optional numeric statement label.
+- A nonblank character other than `0` in column 6 continues the previous statement.
+- Statements occupy columns 7–72. Type six spaces before a new statement.
+- `C` in column 1 starts a comment. Use spaces rather than tabs.
+
+The runner invokes GNU Fortran with `-std=legacy -ffixed-form
+-ffixed-line-length-72`. Accidental code beyond column 72 is reported as an
+error. `-fimplicit-none` requires explicit declarations to catch misspelled
+variables without adding a declaration policy to the source skeleton.
+
+`-std=legacy` accepts legacy extensions; it does not enforce a strict
+FORTRAN-77-only subset. Fixed form controls layout, rather than the language
+version. The scaffold supplies no modern Fortran modules or solution helpers.
+
+Debug builds use `-g -O0`, runtime/bounds checks, backtraces, floating-point
+exception traps, and signed integer overflow traps. `--release` uses `-O3`.
+Executables stay in `build/debug/dayNN/` or `build/release/dayNN/`.
+Set `FC` to a GNU Fortran executable/path if it is not named `gfortran` on PATH.
+
+## Download puzzle input
+
+```powershell
+python aoc.py download 1
+```
+
+This downloads your personal input to `inputs/day01.txt`. Put only the value of
+your browser's Advent of Code `session` cookie in `session.cookie`, or set
+`AOC_SESSION`. The cookie and personal inputs are gitignored. A nonempty existing
+input is reused. You can also save an input file yourself. Submit answers on the
+Advent of Code website.
 
 ## Download examples
 
-`python .\2026\aoc.py examples 1` downloads code blocks from the puzzle description
-to `2026/examples/downloaded/day01/`, listing their numbers and puzzle parts.
-HTML entities and emphasis are decoded while whitespace is preserved. If there
-is only one block and your example file is empty or missing, it is selected
-automatically. Multiple blocks can include worked diagrams rather than input;
-inspect the numbered files and choose the one you want:
+```powershell
+python aoc.py examples 1
+python aoc.py examples 1 --select 1
+python aoc.py examples 1 --refresh
+```
+
+The first command downloads code blocks from the puzzle description into
+`examples/downloaded/day01/`. A single block is selected automatically when
+`examples/day01.txt` is missing or empty. Multiple blocks may include worked
+diagrams: inspect them and use `--select N` to choose your example input.
+Without `--select`, an existing nonempty example is kept.
+
+`run --example` also tries downloading a missing or empty example. Public
+examples need no cookie. `--refresh` fetches the page again, including Part 2 if
+your session has unlocked it. Pages, selected examples, and downloaded blocks
+are cached locally and gitignored. The downloader never reads or parses input
+on behalf of your Fortran program.
+
+## Check stdout against an example
+
+Create `examples/day01.expected` containing exactly the stdout your program
+should produce for `examples/day01.txt`, then run:
 
 ```powershell
-python .\2026\aoc.py examples 1 --select 1
-python .\2026\aoc.py run 1 --example
+python aoc.py test 1
+python aoc.py test
 ```
 
-`--select N` explicitly sets `2026/examples/day01.txt` to block N. Without it,
-an existing nonempty example is kept. `run --example` also attempts the download
-when its example file is missing or empty, selecting only an unambiguous single
-block. Expected answers remain yours to enter in the `.expected` file.
+There is no required answer format or part-function interface: your program
+chooses what to print. The checker compares all stdout, preserving spaces and
+blank lines; line endings are normalized and a single final newline is optional.
+`?` has no special meaning. Additional cases use pairs such as `day01-small.txt`
+and `day01-small.expected`. Expected files may be committed. A mismatch, runtime
+error, or absence of checks returns a failure status.
 
-Public examples work without a cookie. To fetch Part 2 once you have unlocked it,
-put your session cookie value in `2026/session.cookie` and refresh the cached page:
-
-```powershell
-python .\2026\aoc.py examples 1 --refresh
-```
-
-The same cookie file is used for personal input downloads. It is read only by the
-downloader, never printed. Downloaded pages, example inputs, and candidate blocks
-are gitignored; `.expected` files can still be committed. Pages are cached in
-`2026/.cache/`; ordinary example selection and local runs reuse the cached data.
-
-## Check examples
-
-After implementing a part, create `2026/examples/day01.expected` with the expected
-part 1 answer on line 1 and part 2 answer on line 2. These must be the answers for
-your chosen example. A single line checks part 1 only; `?` skips an unknown part.
-For example, a file containing `?` on line 1 and `123` on line 2 checks part 2 only.
-
-```powershell
-python .\2026\aoc.py test 1
-python .\2026\aoc.py test
-```
-
-Additional cases use pairs such as `day01-small.txt` and `day01-small.expected`.
-Separate files can test the two parts with different inputs. The runner invokes
-only the requested part when just one answer is specified. It exits with a
-failure status on a mismatch, a runtime error, or when no checks ran. Stubs return
-`TODO`; there are no puzzle solutions or claimed passing puzzle examples here.
-
-## Fortran helpers
-
-`src/aoc.f90` exports a small `aoc` module:
-
-```fortran
-use aoc
-type(text_line), allocatable :: lines(:), fields(:)
-integer(int64), allocatable :: values(:)
-integer(int64) :: total
-
-lines = read_lines(input_path())
-values = integers(lines(1)%text)   ! Signed integer fields as int64.
-fields = split('left -> right', ' -> ')
-total = sum(values)
-print '(a)', str(total)
-```
-
-- `lines(i)%text` holds an exact-length line. Blank lines and trailing spaces
-  are retained. There is no fixed line-length limit.
-- `integers(text)` extracts signed decimal fields. A minus immediately before a
-  digit is a sign: `1-3` yields `[1, -3]`. Use `split(text, '-')` for positive ranges.
-- `split(text, delimiter)` uses a literal separator and retains empty fields.
-- `str(integer)` converts default or 64-bit integers to strings, so part functions
-  can return either numeric answers (`str(total)`) or text answers.
-- Use `integer(int64)` for puzzle arithmetic and `_int64` on large constants,
-  such as `10000000000_int64`. Fortran arrays and strings start at index 1.
-  Fortran does not guarantee short-circuit `.and.`/`.or.` evaluation; use nested
-  `if` statements when a condition protects an array or substring access.
-
-Run `python .\2026\aoc.py check` to compile and check shared input/parsing helpers.
-The runner's integration checks are `python -m unittest discover -s 2026/tests -v`.
+The runner's own checks are `python -B -m unittest discover -s tests -v`. These
+use temporary test programs, not helpers linked into your solutions.
 
 ## VS Code
 
-Open `2026` as the VS Code folder (`code .\2026`). `Ctrl+Shift+B` runs an example
-and prompts for the day. Other tasks create a day, run personal input, and check
-all examples. The compiler must be available on VS Code's terminal PATH.
+Open this `2026` folder (`code .`). `Ctrl+Shift+B` prompts for the day and runs
+its example. Other tasks create a day, run personal input, and check examples.
+The GNU Fortran compiler must be available on VS Code's terminal PATH.

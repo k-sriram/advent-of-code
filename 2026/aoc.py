@@ -2,6 +2,7 @@
 """Small, dependency-free command runner for Fortran Advent of Code solutions."""
 
 import argparse
+from contextlib import redirect_stdout
 from html.parser import HTMLParser
 import os
 from pathlib import Path
@@ -32,11 +33,11 @@ def day_number(value):
 
 
 def create_day(day):
-    source = ROOT / "days" / f"day{day:02}.f90"
+    source = ROOT / "days" / f"day{day:02}.f"
     example = ROOT / "examples" / f"day{day:02}.txt"
     source.parent.mkdir(parents=True, exist_ok=True)
     example.parent.mkdir(parents=True, exist_ok=True)
-    template = (ROOT / "templates" / "day.f90").read_text(encoding="utf-8")
+    template = (ROOT / "templates" / "day.f").read_text(encoding="utf-8")
     for path, content in [(source, template.replace("@DAY@", f"{day:02}")), (example, "")]:
         if path.exists():
             print(f"Kept {path.relative_to(ROOT)}")
@@ -56,7 +57,7 @@ def compiler_command():
 
 
 def build(day, release=False):
-    source = ROOT / "days" / f"day{day:02}.f90"
+    source = ROOT / "days" / f"day{day:02}.f"
     if not source.is_file():
         raise AocError(f"No day {day} yet. Run: python aoc.py new {day}")
     return compile_program(source, f"day{day:02}", release)
@@ -66,13 +67,13 @@ def compile_program(source, name, release=False):
     folder = ROOT / "build" / ("release" if release else "debug") / name
     folder.mkdir(parents=True, exist_ok=True)
     executable = folder / (name + (".exe" if os.name == "nt" else ""))
-    flags = ["-std=f2018", "-Wall", "-Wextra", "-Wimplicit-interface", "-ffree-line-length-none"]
+    flags = ["-std=legacy", "-ffixed-form", "-ffixed-line-length-72",
+             "-Wall", "-Wextra", "-Werror=line-truncation", "-fimplicit-none"]
     flags += ["-O3"] if release else [
         "-g", "-O0", "-fcheck=all", "-fbacktrace", "-ffpe-trap=invalid,zero,overflow", "-ftrapv"
     ]
-    command = [compiler_command(), *flags, "-J", str(folder), "-I", str(folder),
-               str(ROOT / "src" / "aoc.f90"), str(source), "-o", str(executable)]
-    # Always rebuild: these are tiny programs, and this avoids stale modules or flags.
+    command = [compiler_command(), *flags, str(source), "-o", str(executable)]
+    # Always rebuild so source and flag changes cannot leave a stale executable.
     result = subprocess.run(command, cwd=folder)
     if result.returncode:
         raise AocError(f"Compilation failed (exit {result.returncode}).")
@@ -80,13 +81,18 @@ def compile_program(source, name, release=False):
 
 
 def run_day(args):
+    # With --stdin the program reads the terminal or the runner's incoming pipe.
+    if args.stdin:
+        executable = build(args.day, args.release)
+        return subprocess.run([str(executable)], cwd=ROOT).returncode
     if args.input:
         input_file = Path(args.input).resolve()
     else:
         folder = "examples" if args.example else "inputs"
         input_file = ROOT / folder / f"day{args.day:02}.txt"
     if args.example and (not input_file.is_file() or input_file.stat().st_size == 0):
-        download_examples(args.day)
+        with redirect_stdout(sys.stderr):
+            download_examples(args.day)
         if not input_file.is_file() or input_file.stat().st_size == 0:
             raise AocError(f"Choose an example block: python aoc.py examples {args.day} --select N")
     if not input_file.is_file():
@@ -96,24 +102,19 @@ def run_day(args):
         raise AocError(f"Input is empty: {input_file}. Paste the puzzle example or input first.")
     executable = build(args.day, args.release)
     start = time.perf_counter()
-    result = subprocess.run([str(executable), str(input_file), args.part], cwd=ROOT)
+    with input_file.open("rb") as stream:
+        result = subprocess.run([str(executable)], stdin=stream, cwd=ROOT)
     print(f"Time: {time.perf_counter() - start:.3f} s (execution only)", file=sys.stderr)
     return result.returncode
 
 
 def read_expected(path):
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if not 1 <= len(lines) <= 2:
-        raise AocError(f"{path.name}: use one line per part (at most two); ? skips a part.")
-    expected = {str(i): value.strip() for i, value in enumerate(lines, 1)
-                if value.strip() not in ("", "?")}
-    if not expected or any(value == "TODO" for value in expected.values()):
-        raise AocError(f"{path.name}: supply at least one actual expected answer.")
-    return expected
+    # Compare complete stdout. Only the optional final newline is ignored.
+    return path.read_text(encoding="utf-8").removesuffix("\n")
 
 
 def test_examples(day=None, release=False):
-    days = [day] if day else sorted(int(p.stem[3:]) for p in (ROOT / "days").glob("day[0-9][0-9].f90"))
+    days = [day] if day else sorted(int(p.stem[3:]) for p in (ROOT / "days").glob("day[0-9][0-9].f"))
     passed = failed = cases = 0
     for number in days:
         prefix = f"day{number:02}"
@@ -129,27 +130,21 @@ def test_examples(day=None, release=False):
             input_file = expected_file.with_suffix(".txt")
             if not input_file.is_file():
                 raise AocError(f"Missing example input: {input_file}")
-            part = next(iter(expected)) if len(expected) == 1 else "both"
-            result = subprocess.run([str(executable), str(input_file), part], cwd=ROOT,
-                                    capture_output=True, text=True)
-            actual = {}
-            for line in result.stdout.splitlines():
-                for key in ("1", "2"):
-                    label = f"Part {key}: "
-                    if line.startswith(label):
-                        actual[key] = line[len(label):].strip()
+            with input_file.open("rb") as stream:
+                result = subprocess.run([str(executable)], stdin=stream, cwd=ROOT,
+                                        capture_output=True, text=True)
             if result.returncode:
-                failed += len(expected)
+                failed += 1
                 print(f"FAIL {expected_file.stem}: exit {result.returncode}")
                 print(result.stdout + result.stderr, end="")
                 continue
-            for key, value in expected.items():
-                if actual.get(key) == value:
-                    passed += 1
-                    print(f"PASS {expected_file.stem}, part {key}: {value}")
-                else:
-                    failed += 1
-                    print(f"FAIL {expected_file.stem}, part {key}: expected {value!r}, got {actual.get(key)!r}")
+            actual = result.stdout.removesuffix("\n")
+            if actual == expected:
+                passed += 1
+                print(f"PASS {expected_file.stem}")
+            else:
+                failed += 1
+                print(f"FAIL {expected_file.stem}: expected stdout {expected!r}, got {actual!r}")
     if cases == 0:
         print("No example checks ran. Add a .expected file alongside an example .txt file.")
         return 1
@@ -312,7 +307,7 @@ def main(argv=None):
             inputs = command.add_mutually_exclusive_group()
             inputs.add_argument("-e", "--example", action="store_true")
             inputs.add_argument("-i", "--input", help="custom input path, relative to the current directory")
-            command.add_argument("-p", "--part", choices=["1", "2", "both"], default="both")
+            inputs.add_argument("--stdin", action="store_true", help="read from the terminal or an incoming pipe")
     examples = commands.add_parser("examples", help="download and select puzzle example code blocks")
     examples.add_argument("day", type=day_number)
     examples.add_argument("--select", type=int, metavar="N", help="use code block N as this day's example")
@@ -320,7 +315,6 @@ def main(argv=None):
     test = commands.add_parser("test", help="check expected answers for one day or all days")
     test.add_argument("day", type=day_number, nargs="?")
     test.add_argument("--release", action="store_true")
-    commands.add_parser("check", help="compile and run the shared Fortran helper checks")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -339,9 +333,6 @@ def main(argv=None):
             url = f"https://adventofcode.com/{YEAR}/day/{args.day}"
             print(url)
             webbrowser.open(url)
-        elif args.command == "check":
-            executable = compile_program(ROOT / "tests" / "test_aoc.f90", "test_aoc")
-            return subprocess.run([str(executable)], cwd=ROOT).returncode
     except (AocError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

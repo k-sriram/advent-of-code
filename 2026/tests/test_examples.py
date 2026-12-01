@@ -38,6 +38,9 @@ class ExampleChecks(unittest.TestCase):
         self.output_patch = contextlib.redirect_stdout(self.output)
         self.output_patch.__enter__()
         self.addCleanup(self.output_patch.__exit__, None, None, None)
+        self.error_patch = contextlib.redirect_stderr(io.StringIO())
+        self.error_patch.__enter__()
+        self.addCleanup(self.error_patch.__exit__, None, None, None)
 
     def response(self, page=PAGE, content_type="text/html; charset=utf-8"):
         response = io.BytesIO(page.encode("utf-8"))
@@ -120,15 +123,16 @@ class ExampleChecks(unittest.TestCase):
         folder = self.root / 'examples'
         folder.mkdir()
         (folder / 'day01.txt').touch()
-        args = SimpleNamespace(input=None, example=True, day=1, release=False, part='both')
+        args = SimpleNamespace(input=None, example=True, stdin=False, day=1, release=False)
         with patch.object(runner.urllib.request, 'urlopen', return_value=self.response(SINGLE_PAGE)), \
                 patch.object(runner, 'build', return_value=Path('fake.exe')), \
                 patch.object(runner.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as execute:
             self.assertEqual(runner.run_day(args), 0)
-        self.assertEqual(Path(execute.call_args.args[0][1]).read_bytes(), b'one\ntwo\n')
+        self.assertEqual(execute.call_args.args[0], ['fake.exe'])
+        self.assertEqual(Path(execute.call_args.kwargs['stdin'].name).read_bytes(), b'one\ntwo\n')
 
     def test_run_example_does_not_guess_between_blocks(self):
-        args = SimpleNamespace(input=None, example=True, day=1, release=False, part='both')
+        args = SimpleNamespace(input=None, example=True, stdin=False, day=1, release=False)
         with patch.object(runner.urllib.request, 'urlopen', return_value=self.response()), \
                 patch.object(runner, 'build') as build:
             with self.assertRaisesRegex(runner.AocError, 'Choose an example block'):
