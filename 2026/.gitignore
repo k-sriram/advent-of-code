@@ -5,4 +5,5 @@
 /.cache/
 /examples/downloaded/
 /examples/*.txt
+/examples/*.expected
 __pycache__/
