@@ -1,17 +1,16 @@
-## 2026 — Fortran
-
-Start with [the Fortran setup and daily workflow](2026/README.md).
-
-```powershell
-python .\2026\aoc.py new 1
-python .\2026\aoc.py run 1 --example
-python .\2026\aoc.py test 1
-```
-
 <!-- AOC TILES BEGIN -->
 <h1 align="center">
-  Advent of Code - 121/500 ⭐
+  Advent of Code - 125/554 ⭐
 </h1>
+<h1 align="center">
+  2026 - 4 ⭐ - Fortran
+</h1>
+<a href="2026/days/day01.f">
+  <img src=".aoc_tiles/tiles/2026/01.png" width="203px">
+</a>
+<a href="2026/days/day02.f">
+  <img src=".aoc_tiles/tiles/2026/02.png" width="203px">
+</a>
 <h1 align="center">
   2024 - 50 ⭐ - Python
 </h1>
