@@ -162,22 +162,62 @@ your session has unlocked it. Pages, selected examples, and downloaded blocks
 are cached locally and gitignored. The downloader never reads or parses input
 on behalf of your Fortran program.
 
-## Check stdout against an example
+## Add an example
 
-Create `examples/day01.expected` containing exactly the stdout your program
-should produce for `examples/day01.txt`, then run:
+```powershell
+python aoc.py add_example 2
+```
+
+Paste the complete example input, including empty lines. On Windows, finish by
+pressing **Ctrl+Z, then Enter on a new line**. On Linux/macOS, use **Ctrl+D on an
+empty line**. This ends the input read; the console remains available for the
+next prompts. Enter the Part 1 and Part 2 answers, pressing Enter to leave either
+answer blank when there is no expectation for that part.
+
+The helper creates `examples/day02-mm.txt` and `examples/day02-mm.expected` at
+the lowest available positive number, starting with `01` and filling gaps.
+An existing input or expected file reserves its number, including older names
+such as `day02-2.txt`. The default `day02.txt` is separate from this numbering.
+Existing files are never overwritten. Example text keeps its blank lines and
+spaces; the expected file always has two lines so blank answers retain their
+part positions. Cancelling a prompt saves nothing.
+
+Run this command in an interactive terminal. EOF cannot separate the example
+from later answers in a closed input pipe. The created files follow the existing
+example and expected-file gitignore rules.
+
+## Check each part against examples
+
+Create `examples/day01.expected` with the expected Part 1 answer on line 1 and
+the expected Part 2 answer on line 2, then run:
 
 ```powershell
 python aoc.py test 1
 python aoc.py test
 ```
 
-There is no required answer format or part-function interface: your program
-chooses what to print. The checker compares all stdout, preserving spaces and
-blank lines; line endings are normalized and a single final newline is optional.
-`?` has no special meaning. Additional cases use pairs such as `day01-small.txt`
-and `day01-small.expected`. Expected files may be committed. A mismatch, runtime
-error, or absence of checks returns a failure status.
+Your program's first stdout line is Part 1 and its second line is Part 2. A
+program printing only one line has only supplied Part 1. Each part is checked
+independently, with separate passed, failed, and skipped totals.
+
+A missing or blank expected line means there is no expectation for that part;
+its program output is printed, and the part counts as skipped. A one-line
+`.expected` file checks Part 1 only.
+To check Part 2 only, leave the first line blank and put its answer on line 2.
+Keep the blank first line in program output as well if only printing Part 2.
+`?` is an ordinary expected string, not a skip marker.
+
+If an expected answer exists but the program supplies no line for it, that part
+fails with a missing-output message. A mismatch fails only the affected part.
+A runtime error makes the command fail and fails every part with an expectation
+for that example. An entirely blank expected file still runs the program and
+prints its answers, with both parts skipped. The command fails if any checked
+part fails, any program exits with an error, or no answers were checked.
+
+Expected files may contain at most two lines. Nonblank answers are compared
+exactly, including spaces; line endings are normalized and a final newline is
+optional. Additional cases use pairs such as `day01-small.txt` and
+`day01-small.expected`. Every variant uses the same day's expectations.
 
 The runner's own checks are `python -B -m unittest discover -s tests -v`. These
 use temporary test programs, not helpers linked into your solutions.

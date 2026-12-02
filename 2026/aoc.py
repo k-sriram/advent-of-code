@@ -55,6 +55,48 @@ def create_day(solution):
     print(f"Run: python aoc.py run {solution.lstrip('0')} --example")
 
 
+def add_example(day):
+    if not sys.stdin.isatty():
+        raise AocError("add_example needs an interactive terminal to read the pasted input and then prompt for answers.")
+    finish = "Ctrl+Z, then Enter on a new line" if os.name == "nt" else "Ctrl+D on an empty line"
+    print(f"Paste the example input, including any blank lines. Finish with {finish}.", flush=True)
+    try:
+        content = sys.stdin.read()
+        part1 = input("Part 1 answer (blank = no expectation): ")
+        part2 = input("Part 2 answer (blank = no expectation): ")
+    except EOFError:
+        raise AocError("Input ended before both answers were entered; no example was saved.") from None
+    except KeyboardInterrupt:
+        raise AocError("Cancelled; no example was saved.") from None
+
+    folder = ROOT / "examples"
+    folder.mkdir(parents=True, exist_ok=True)
+    occupied = set()
+    for path in folder.iterdir():
+        match = re.fullmatch(rf"day{day:02}-([0-9]+)\.(?:txt|expected)", path.name, re.I)
+        if match:
+            occupied.add(int(match[1]))
+    number = 1
+    while number in occupied:
+        number += 1
+    stem = f"day{day:02}-{number:02}"
+    input_path = folder / (stem + ".txt")
+    expected_path = folder / (stem + ".expected")
+    created = []
+    try:
+        for path, text in [(input_path, content), (expected_path, f"{part1}\n{part2}\n")]:
+            with path.open("x", encoding="utf-8", newline="") as stream:
+                created.append(path)
+                stream.write(text)
+    except OSError:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+    print(f"Created {input_path.relative_to(ROOT)}")
+    print(f"Created {expected_path.relative_to(ROOT)}")
+    print(f"Check: python aoc.py test {day}")
+
+
 def compiler_command():
     # FC is a compiler executable or path, not a shell command.
     compiler = os.environ.get("FC", "gfortran")
@@ -145,15 +187,20 @@ def run_day(args):
 
 
 def read_expected(path):
-    # Compare complete stdout. Only the optional final newline is ignored.
-    return path.read_text(encoding="utf-8").removesuffix("\n")
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    if len(lines) > 2:
+        raise AocError(f"{path.name}: expected at most two lines, one for each part.")
+    # Preserve positions and nonblank answers; blank or missing lines mean no check.
+    return [line if line.strip() else None for line in lines] + [None] * (2 - len(lines))
 
 
 def test_examples(solution=None, release=False):
     solutions = [solution] if solution else sorted(
         p.stem[3:] for p in (ROOT / "days").glob("day*.f")
         if re.fullmatch(r"day(?:0[1-9]|1[0-9]|2[0-5])[a-z]?", p.stem))
-    passed = failed = cases = 0
+    stats = [{"passed": 0, "failed": 0, "skipped": 0} for _ in range(2)]
+    cases = 0
+    runtime_failed = False
     for selected in solutions:
         prefix = f"day{selected[:2]}"
         label = f"day{selected}"
@@ -162,33 +209,55 @@ def test_examples(solution=None, release=False):
         if not expected_files:
             print(f"SKIP {label}: no examples/{prefix}.expected yet")
             continue
-        executable = build(selected, release)
+        executable = None
         for expected_file in expected_files:
             cases += 1
             expected = read_expected(expected_file)
+            if executable is None:
+                executable = build(selected, release)
             input_file = expected_file.with_suffix(".txt")
             if not input_file.is_file():
                 raise AocError(f"Missing example input: {input_file}")
             with input_file.open("rb") as stream:
                 result = subprocess.run([str(executable)], stdin=stream, cwd=ROOT,
                                         capture_output=True, text=True)
+            actual = result.stdout.splitlines()
             if result.returncode:
-                failed += 1
-                print(f"FAIL {label}, {expected_file.stem}: exit {result.returncode}")
-                print(result.stdout + result.stderr, end="")
-                continue
-            actual = result.stdout.removesuffix("\n")
-            if actual == expected:
-                passed += 1
-                print(f"PASS {label}, {expected_file.stem}")
-            else:
-                failed += 1
-                print(f"FAIL {label}, {expected_file.stem}: expected stdout {expected!r}, got {actual!r}")
-    if cases == 0:
-        print("No example checks ran. Add a .expected file alongside an example .txt file.")
+                runtime_failed = True
+                if not any(answer is not None for answer in expected):
+                    print(f"FAIL {label}, {expected_file.stem}: exit {result.returncode}")
+                if result.stderr:
+                    print(result.stderr, file=sys.stderr, end="")
+            for index, answer in enumerate(expected):
+                context = f"{label}, {expected_file.stem}, part {index + 1}"
+                if answer is None:
+                    stats[index]["skipped"] += 1
+                    if index < len(actual):
+                        print(f"SKIP {context}: {actual[index]!r} (no expected answer)")
+                    else:
+                        print(f"SKIP {context}: no expected answer")
+                elif result.returncode:
+                    stats[index]["failed"] += 1
+                    print(f"FAIL {context}: exit {result.returncode}")
+                elif index >= len(actual):
+                    stats[index]["failed"] += 1
+                    print(f"FAIL {context}: expected {answer!r}, got <missing output>")
+                elif actual[index] == answer:
+                    stats[index]["passed"] += 1
+                    print(f"PASS {context}: {answer!r}")
+                else:
+                    stats[index]["failed"] += 1
+                    print(f"FAIL {context}: expected {answer!r}, got {actual[index]!r}")
+    for part, counts in enumerate(stats, 1):
+        print(f"Part {part}: {counts['passed']} passed, {counts['failed']} failed, {counts['skipped']} skipped")
+    passed = sum(counts["passed"] for counts in stats)
+    failed = sum(counts["failed"] for counts in stats)
+    skipped = sum(counts["skipped"] for counts in stats)
+    print(f"Total: {passed} passed, {failed} failed, {skipped} skipped ({cases} example cases)")
+    if passed + failed == 0:
+        print("No example checks ran. Add nonblank part answers to a .expected file alongside its example .txt file.")
         return 1
-    print(f"{passed} passed, {failed} failed ({cases} example runs)")
-    return int(failed > 0)
+    return int(failed > 0 or runtime_failed)
 
 
 def session_cookie(required=True):
@@ -336,6 +405,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     for name, help_text in [("new", "create a day without overwriting existing work"),
                             ("build", "compile a day"), ("run", "compile and run a day"),
+                            ("add_example", "paste a numbered example and enter expected answers"),
                             ("download", "download and cache your personal input"),
                             ("open", "open the puzzle in your browser")]:
         command = commands.add_parser(name, help=help_text)
@@ -362,6 +432,8 @@ def main(argv=None):
     try:
         if args.command == "new":
             create_day(args.solution)
+        elif args.command == "add_example":
+            add_example(args.day)
         elif args.command == "build":
             print(build(args.solution, args.release, args.debug))
         elif args.command == "run":

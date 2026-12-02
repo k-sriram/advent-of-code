@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -46,7 +47,7 @@ FIXTURE = """      PROGRAM IOCHK
 class RunnerChecks(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="aoc fortran ")
-        self.addCleanup(self.temporary.cleanup)
+        self.addCleanup(self.cleanup_temporary)
         self.root = Path(self.temporary.name) / "2026"
         shutil.copytree(SOURCE_ROOT, self.root, ignore=shutil.ignore_patterns(
             "build", "__pycache__", ".cache", "days", "examples", "inputs", "session.cookie"))
@@ -56,9 +57,24 @@ class RunnerChecks(unittest.TestCase):
         self.root_patch.start()
         self.addCleanup(self.root_patch.stop)
 
+    def cleanup_temporary(self):
+        # Windows can briefly retain a lock on an executable after it exits.
+        for attempt in range(20):
+            try:
+                self.temporary.cleanup()
+                return
+            except (PermissionError, NotADirectoryError):
+                if os.name != "nt" or attempt == 19:
+                    raise
+                time.sleep(0.1)
+
     def command(self, *args, input_text=None):
-        return subprocess.run([sys.executable, str(self.root / "aoc.py"), *args],
-                              cwd=self.temporary.name, capture_output=True, text=True, input=input_text)
+        result = subprocess.run([sys.executable, str(self.root / "aoc.py"), *args],
+                                cwd=self.temporary.name, capture_output=True, text=True, input=input_text)
+        if os.name == "nt" and args[0] in ("run", "test"):
+            # Let Windows release the image before a following test rebuilds it.
+            time.sleep(0.2)
+        return result
 
     def fixture(self):
         (self.root / "days" / "day01.f").write_text(FIXTURE, encoding="utf-8")
@@ -300,27 +316,144 @@ class RunnerChecks(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "piped\ninput\n")
 
-    def test_expected_file_compares_complete_output_including_blank_lines(self):
+    def test_expected_answers_compare_each_part_and_preserve_spacing(self):
         self.fixture()
+        (self.root / "examples" / "day01.txt").write_text("  first\nsecond\n", encoding="utf-8")
         expected = self.root / "examples" / "day01.expected"
-        expected.write_text("  first\n\nlast\n", encoding="utf-8")
+        expected.write_text("  first\nsecond\n", encoding="utf-8")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("1 passed, 0 failed", result.stdout)
-        expected.write_text("first\n\nlast\n", encoding="utf-8")
+        self.assertIn("Part 1: 1 passed, 0 failed, 0 skipped", result.stdout)
+        self.assertIn("Part 2: 1 passed, 0 failed, 0 skipped", result.stdout)
+        expected.write_text("first\nsecond\n", encoding="utf-8")
         result = self.command("test")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("0 passed, 1 failed", result.stdout)
+        self.assertIn("Part 1: 0 passed, 1 failed, 0 skipped", result.stdout)
+        self.assertIn("Part 2: 1 passed, 0 failed, 0 skipped", result.stdout)
 
-    def test_empty_output_and_multiple_cases_are_supported(self):
-        self.fixture()
-        (self.root / "days" / "day01.f").write_text("      PROGRAM EMPTY\n      END\n", encoding="utf-8")
+    def test_empty_expectations_run_and_print_answers_as_skipped(self):
+        self.answer_fixture("123", "456")
         (self.root / "examples" / "day01.expected").write_text("", encoding="utf-8")
         (self.root / "examples" / "day01-second.txt").write_text("anything", encoding="utf-8")
-        (self.root / "examples" / "day01-second.expected").write_text("", encoding="utf-8")
+        (self.root / "examples" / "day01-second.expected").write_text(" \n\t\n", encoding="utf-8")
         result = self.command("test")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Part 1: 0 passed, 0 failed, 2 skipped", result.stdout)
+        self.assertIn("Part 2: 0 passed, 0 failed, 2 skipped", result.stdout)
+        self.assertIn("No example checks ran", result.stdout)
+        for example in ["day01", "day01-second"]:
+            self.assertIn(f"SKIP day01, {example}, part 1: '123' (no expected answer)", result.stdout)
+            self.assertIn(f"SKIP day01, {example}, part 2: '456' (no expected answer)", result.stdout)
+
+    def answer_fixture(self, *lines):
+        statements = ["      PROGRAM ANSCHK"]
+        for line in lines:
+            if line:
+                escaped = line.replace("'", "''")
+                statements.append(f"      WRITE(*,'(A)') '{escaped}'")
+            else:
+                statements.append("      WRITE(*,'()')")
+        statements.append("      END")
+        source = self.root / "days" / "day01.f"
+        source.write_text("\n".join(statements) + "\n", encoding="utf-8")
+        (self.root / "examples" / "day01.txt").write_text("fixture input\n", encoding="utf-8")
+        return source
+
+    def test_missing_part_two_does_not_hide_part_one_pass(self):
+        self.answer_fixture("186276")
+        (self.root / "examples" / "day01.expected").write_text("186276\n193050\n", encoding="utf-8")
+        result = self.command("test", "1")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("PASS day01, day01, part 1", result.stdout)
+        self.assertIn("FAIL day01, day01, part 2", result.stdout)
+        self.assertIn("got <missing output>", result.stdout)
+        self.assertIn("Part 1: 1 passed, 0 failed, 0 skipped", result.stdout)
+        self.assertIn("Part 2: 0 passed, 1 failed, 0 skipped", result.stdout)
+
+    def test_parts_without_expectations_print_answers_and_are_skipped(self):
+        self.answer_fixture("123", "456")
+        expected = self.root / "examples" / "day01.expected"
+        for content, first, second in [
+                ("123\n", "1 passed, 0 failed, 0 skipped", "0 passed, 0 failed, 1 skipped"),
+                ("\n456\n", "0 passed, 0 failed, 1 skipped", "1 passed, 0 failed, 0 skipped")]:
+            with self.subTest(expected=content):
+                expected.write_text(content, encoding="utf-8")
+                result = self.command("test", "1")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"Part 1: {first}", result.stdout)
+                self.assertIn(f"Part 2: {second}", result.stdout)
+                part, answer = (2, "456") if content == "123\n" else (1, "123")
+                self.assertIn(f"SKIP day01, day01, part {part}: {answer!r} (no expected answer)", result.stdout)
+
+    def test_single_output_is_always_part_one_and_blank_lines_keep_positions(self):
+        expected = self.root / "examples" / "day01.expected"
+        expected.write_text("\n456\n", encoding="utf-8")
+        self.answer_fixture("456")
+        result = self.command("test", "1")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Part 1: 0 passed, 0 failed, 1 skipped", result.stdout)
+        self.assertIn("SKIP day01, day01, part 1: '456' (no expected answer)", result.stdout)
+        self.assertIn("Part 2: 0 passed, 1 failed, 0 skipped", result.stdout)
+        self.answer_fixture("", "456")
+        result = self.command("test", "1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("2 passed, 0 failed", result.stdout)
+        self.assertIn("SKIP day01, day01, part 1: '' (no expected answer)", result.stdout)
+        self.assertIn("Part 2: 1 passed, 0 failed, 0 skipped", result.stdout)
+
+    def test_absent_unchecked_output_does_not_invent_an_answer(self):
+        self.answer_fixture("123")
+        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
+        result = self.command("test", "1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("SKIP day01, day01, part 2: no expected answer\n", result.stdout)
+
+    def test_runtime_error_without_expectations_still_fails_with_other_passing_cases(self):
+        source = self.answer_fixture("123")
+        source.write_text("      PROGRAM ERROR\n      INTEGER N\n      READ(*,*) N\n      PRINT '(I0)', N\n      IF (N.EQ.456) STOP 7\n      END\n", encoding="utf-8")
+        (self.root / "examples" / "day01.txt").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-second.txt").write_text("456\n", encoding="utf-8")
+        (self.root / "examples" / "day01-second.expected").write_text("\n\n", encoding="utf-8")
+        result = self.command("test", "1")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("PASS day01, day01, part 1", result.stdout)
+        self.assertIn("FAIL day01, day01-second: exit 7", result.stdout)
+        self.assertIn("SKIP day01, day01-second, part 1: '456' (no expected answer)", result.stdout)
+        self.assertIn("STOP 7", result.stderr)
+
+    def test_part_totals_span_multiple_examples_and_partial_variants(self):
+        source = self.answer_fixture("123", "456")
+        original = source.read_bytes()
+        self.answer_fixture("123")
+        source.with_name("day01b.f").write_bytes(source.read_bytes())
+        source.write_bytes(original)
+        (self.root / "examples" / "day01.expected").write_text("123\n456\n", encoding="utf-8")
+        (self.root / "examples" / "day01-small.expected").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-small.txt").write_text("fixture input\n", encoding="utf-8")
+        result = self.command("test")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Part 1: 4 passed, 0 failed, 0 skipped", result.stdout)
+        self.assertIn("Part 2: 1 passed, 1 failed, 2 skipped", result.stdout)
+        self.assertIn("PASS day01b, day01, part 1", result.stdout)
+        self.assertIn("FAIL day01b, day01, part 2", result.stdout)
+        self.assertEqual(source.read_bytes(), original)
+
+    def test_expected_files_have_at_most_two_lines(self):
+        self.answer_fixture("123", "456")
+        (self.root / "examples" / "day01.expected").write_text("123\n456\n789\n", encoding="utf-8")
+        result = self.command("test", "1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("day01.expected: expected at most two lines", result.stderr)
+
+    def test_runtime_errors_fail_only_parts_with_expectations(self):
+        source = self.answer_fixture("123")
+        source.write_text(source.read_text().replace("      END", "      STOP 7\n      END"), encoding="utf-8")
+        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
+        result = self.command("test", "1")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Part 1: 0 passed, 1 failed, 0 skipped", result.stdout)
+        self.assertIn("Part 2: 0 passed, 0 failed, 1 skipped", result.stdout)
+        self.assertIn("STOP 7", result.stderr)
 
     def test_missing_inputs_no_tests_and_removed_part_option(self):
         result = self.command("run", "25")
