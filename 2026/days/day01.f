@@ -78,7 +78,7 @@ C     Print the top three values and their counts.
       END IF
 
       RESULT_PARTONE = GIZMOID * CONTRAPTIONID * APPARATUSID
-      PRINT *, RESULT_PARTONE
+      PRINT '(I0)', RESULT_PARTONE
 
 C     Part 2
       IF (DEBUG) THEN
@@ -133,6 +133,6 @@ C     Print the top three values and their counts.
       END IF
 
       RESULT_PARTTWO = THINGAMABOBID * THINGAMAJIGID * SCREWID
-      PRINT *, RESULT_PARTTWO
+      PRINT '(I0)', RESULT_PARTTWO
 
       END
