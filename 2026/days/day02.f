@@ -1,0 +1,42 @@
+      PROGRAM DAY02
+      IMPLICIT NONE
+      LOGICAL DEBUG
+      PARAMETER (DEBUG = .FALSE.)
+
+      INTEGER COLNUM
+
+      INTEGER I
+      INTEGER MAXLEN
+      PARAMETER (MAXLEN = 10000)
+      CHARACTER*(MAXLEN) RPROG
+      INTEGER DIST, CURWP, DESTWP
+      DATA DIST, CURWP /0, 1/
+
+      IF (DEBUG) WRITE(0, '(A)') 'DEBUG MODE'
+
+      READ(*, '(A)') RPROG
+
+      DO 10 I = 1, MAXLEN
+         IF (RPROG(I:I) .EQ. ' ') GO TO 20
+         DESTWP = COLNUM(RPROG(I:I))
+         IF (DESTWP .GT. CURWP) THEN
+            DIST = DIST + DESTWP - CURWP
+         ELSE
+            DIST = DIST + DESTWP - CURWP + 6
+         ENDIF
+         IF (DEBUG) THEN
+            WRITE(0, '(I3,I3,I3)') DIST, CURWP, DESTWP
+         END IF
+         CURWP = DESTWP
+   10 CONTINUE
+   20 CONTINUE
+
+      PRINT '(I0)', DIST
+      END
+
+      INTEGER FUNCTION COLNUM(CH)
+      CHARACTER*1 CH
+
+      COLNUM = INDEX('roygbv', CH)
+      RETURN
+      END
