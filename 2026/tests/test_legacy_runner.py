@@ -78,6 +78,85 @@ class RunnerChecks(unittest.TestCase):
         self.command("new", "02")
         self.assertEqual(source.read_text(), "keep my work")
 
+    def test_new_variant_preserves_existing_solution_and_shared_example(self):
+        self.fixture()
+        original = (self.root / "days" / "day01.f").read_bytes()
+        example = (self.root / "examples" / "day01.txt").read_bytes()
+        result = self.command("new", "1b")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        variant = self.root / "days" / "day01b.f"
+        self.assertEqual(variant.read_text().splitlines()[:3], [
+            "      PROGRAM DAY01B", "      LOGICAL DEBUG", "      PARAMETER (DEBUG = .FALSE.)"])
+        self.assertEqual((self.root / "days" / "day01.f").read_bytes(), original)
+        self.assertEqual((self.root / "examples" / "day01.txt").read_bytes(), example)
+        self.assertFalse((self.root / "examples" / "day01b.txt").exists())
+        variant.write_text("keep variant", encoding="utf-8")
+        result = self.command("new", "01B")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(variant.read_text(), "keep variant")
+
+    def test_run_variant_selects_its_source_and_shares_day_inputs(self):
+        source = self.debug_fixture()
+        original = source.read_bytes()
+        variant = source.with_name("day01b.f")
+        variant.write_bytes(original.replace(b"      END\r\n", b"      WRITE(*,'(A)') 'variant B'\r\n      END\r\n"))
+        custom = Path(self.temporary.name) / "custom input.txt"
+        custom.write_text("123\n", encoding="utf-8")
+        for flags, data in [((), None), (("--example",), None), (("--input", "custom input.txt"), None),
+                            (("--stdin",), "123\n"), (("--example", "--debug", "--release"), None)]:
+            result = self.command("run", "1b", *flags, input_text=data)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "123\nvariant B\n")
+            self.assertEqual("DEBUG ON" in result.stderr, "--debug" in flags)
+        result = self.command("run", "1", "--example")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "123\n")
+        self.assertEqual(source.read_bytes(), original)
+        self.assertTrue((self.root / "build" / "debug" / "day01").is_dir())
+        self.assertTrue((self.root / "build" / "debug" / "day01b").is_dir())
+        result = self.command("build", "01B", "--release", "--debug")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        executable = Path(result.stdout.strip())
+        self.assertEqual(executable.stem, "day01b")
+        self.assertEqual(executable.parent, self.root / "build" / "release" / "day01b")
+
+    def test_variant_example_checks_share_expected_output_and_discover_all_sources(self):
+        source = self.debug_fixture()
+        source.with_name("day01b.f").write_bytes(source.read_bytes())
+        (self.root / "days" / "day01-not-a-solution.f").write_text("not Fortran", encoding="utf-8")
+        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
+        result = self.command("test", "1b")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS day01b, day01", result.stdout)
+        self.assertIn("1 passed, 0 failed", result.stdout)
+        result = self.command("test", "1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("day01b", result.stdout)
+        result = self.command("test")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS day01b, day01", result.stdout)
+        self.assertIn("2 passed, 0 failed", result.stdout)
+        source.unlink()
+        result = self.command("test")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed, 0 failed", result.stdout)
+
+    def test_missing_variant_does_not_fall_back_to_original(self):
+        self.fixture()
+        result = self.command("run", "1b", "--example")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("No solution 1b", result.stderr)
+        self.assertIn("new 1b", result.stderr)
+        self.assertFalse((self.root / "build").exists())
+
+    def test_invalid_variant_selectors_are_rejected(self):
+        for selector in ["0b", "26b", "1bb", "1-b", "../1b", "1!", ""]:
+            with self.subTest(selector=selector):
+                result = self.command("build", selector)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        result = self.command("download", "1b")
+        self.assertEqual(result.returncode, 2)
+
     def test_debug_release_stdin_and_raw_stdout(self):
         self.fixture()
         for flags in [("--example",), ("--example", "--release")]:
@@ -140,8 +219,8 @@ class RunnerChecks(unittest.TestCase):
         self.fixture()
         result = self.command("build", "1", "--debug")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("line 2", result.stderr)
-        self.assertIn("line 3", result.stderr)
+        self.assertIn("LOGICAL DEBUG", result.stderr)
+        self.assertIn("PARAMETER (DEBUG", result.stderr)
         self.debug_fixture()
         result = self.command("build", "1", "--debug")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -149,6 +228,57 @@ class RunnerChecks(unittest.TestCase):
         executed = subprocess.run([executable], input="123\n", capture_output=True, text=True)
         self.assertEqual(executed.returncode, 0, executed.stderr)
         self.assertIn("DEBUG ON", executed.stderr)
+
+    def test_debug_declarations_can_move_and_be_separated_in_a_variant(self):
+        source = self.debug_fixture()
+        original = source.read_bytes().replace(
+            b"      PROGRAM DBGCHK\r\n      LOGICAL DEBUG\r\n",
+            b"C     A comment before the program.\r\n"
+            b"      PROGRAM DBGCHK\r\n"
+            b"      INTEGER LIMIT\r\n"
+            b"      PARAMETER (LIMIT = 999)\r\n"
+            b"C     PARAMETER (DEBUG = .FALSE.)\r\n"
+            b"      LOGICAL DEBUG\r\n"
+            b"\r\nC     A comment between the declarations.\r\n")
+        original = original.replace(b"      INTEGER N\r\n", b"      INTEGER N\r\n"
+                                    b"      CHARACTER*28 TEXT\r\n"
+                                    b"      DATA TEXT /'PARAMETER (DEBUG = .FALSE.)'/\r\n")
+        variant = source.with_name("day01b.f")
+        variant.write_bytes(original)
+        for flags, enabled in [([], False), (["--debug"], True), ([], False)]:
+            result = self.command("run", "1b", "--example", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "123\n")
+            self.assertEqual("DEBUG ON" in result.stderr, enabled)
+            self.assertEqual(variant.read_bytes(), original)
+            expected = original.replace(b"      PARAMETER (DEBUG = .FALSE.)\r\n",
+                                        b"      PARAMETER (DEBUG = .TRUE.)\r\n") if enabled else original
+            generated = self.root / "build" / "debug" / "day01b" / "day01b.f"
+            self.assertEqual(generated.read_bytes(), expected)
+
+    def test_debug_parameters_in_subroutines_follow_the_same_flag(self):
+        source = self.debug_fixture()
+        original = source.read_bytes().replace(b"      READ(*,*) N", b"      CALL REPORT\r\n      READ(*,*) N")
+        original += (b"\r\n      SUBROUTINE REPORT\r\n"
+                     b"      LOGICAL DEBUG\r\n"
+                     b"      PARAMETER (DEBUG = .FALSE.)\r\n"
+                     b"      IF (DEBUG) WRITE(0,'(A)') 'SUB DEBUG ON'\r\n"
+                     b"      END\r\n")
+        source.write_bytes(original)
+        for flags, enabled in [(["--debug"], True), ([], False)]:
+            result = self.command("run", "1", "--example", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "123\n")
+            self.assertEqual("SUB DEBUG ON" in result.stderr, enabled)
+            self.assertEqual(result.stderr.count("DEBUG ON"), 2 if enabled else 0)
+            self.assertEqual(source.read_bytes(), original)
+
+    def test_debug_does_not_match_a_commented_parameter(self):
+        source = self.debug_fixture()
+        source.write_bytes(source.read_bytes().replace(b"      PARAMETER", b"C     PARAMETER"))
+        result = self.command("build", "1", "--debug")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("requires standalone", result.stderr)
 
     def test_debug_copy_preserves_relative_fortran_includes(self):
         source = self.debug_fixture()

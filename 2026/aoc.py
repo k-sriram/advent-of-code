@@ -33,19 +33,26 @@ def day_number(value):
     return day
 
 
-def create_day(day):
-    source = ROOT / "days" / f"day{day:02}.f"
-    example = ROOT / "examples" / f"day{day:02}.txt"
+def solution_id(value):
+    match = re.fullmatch(r"([0-9]{1,2})([a-z]?)", value.lower())
+    if not match:
+        raise argparse.ArgumentTypeError("use a day with an optional single-letter suffix, e.g. 1 or 1b")
+    return f"{day_number(match[1]):02}{match[2]}"
+
+
+def create_day(solution):
+    source = ROOT / "days" / f"day{solution}.f"
+    example = ROOT / "examples" / f"day{solution[:2]}.txt"
     source.parent.mkdir(parents=True, exist_ok=True)
     example.parent.mkdir(parents=True, exist_ok=True)
     template = (ROOT / "templates" / "day.f").read_text(encoding="utf-8")
-    for path, content in [(source, template.replace("@DAY@", f"{day:02}")), (example, "")]:
+    for path, content in [(source, template.replace("@DAY@", solution.upper())), (example, "")]:
         if path.exists():
             print(f"Kept {path.relative_to(ROOT)}")
         else:
             path.write_text(content, encoding="utf-8")
             print(f"Created {path.relative_to(ROOT)}")
-    print(f"Run: python aoc.py run {day} --example")
+    print(f"Run: python aoc.py run {solution.lstrip('0')} --example")
 
 
 def compiler_command():
@@ -57,27 +64,34 @@ def compiler_command():
     return found
 
 
-def build(day, release=False, debug=False):
-    source = ROOT / "days" / f"day{day:02}.f"
+def build(solution, release=False, debug=False):
+    source = ROOT / "days" / f"day{solution}.f"
     if not source.is_file():
-        raise AocError(f"No day {day} yet. Run: python aoc.py new {day}")
-    return compile_program(source, f"day{day:02}", release, debug)
+        raise AocError(f"No solution {solution.lstrip('0')} yet. Run: python aoc.py new {solution.lstrip('0')}")
+    return compile_program(source, f"day{solution}", release, debug)
 
 
 def configured_source(source, folder, debug):
     """Set the DEBUG parameter in a build copy, preserving the editable source."""
     lines = source.read_bytes().splitlines(keepends=True)
-    declaration = re.fullmatch(rb" {6}LOGICAL[ \t]+DEBUG[ \t]*(?:!.*)?\r?\n?", lines[1], re.I) if len(lines) >= 3 else None
-    parameter = re.fullmatch(
-        rb"( {6}PARAMETER[ \t]*\([ \t]*DEBUG[ \t]*=[ \t]*)(\.(?:TRUE|FALSE)\.)([ \t]*\)[ \t]*(?:!.*)?\r?\n?)",
-        lines[2], re.I) if len(lines) >= 3 else None
-    if not declaration or not parameter:
+    declaration = False
+    parameters = []
+    for index, line in enumerate(lines):
+        if re.fullmatch(rb" {6}LOGICAL[ \t]+DEBUG[ \t]*(?:!.*)?\r?\n?", line, re.I):
+            declaration = True
+        match = re.fullmatch(
+            rb"( {6}PARAMETER[ \t]*\([ \t]*DEBUG[ \t]*=[ \t]*)(\.(?:TRUE|FALSE)\.)([ \t]*\)[ \t]*(?:!.*)?\r?\n?)",
+            line, re.I)
+        if match:
+            parameters.append((index, match))
+    if not declaration or not parameters:
         if debug:
-            raise AocError(f"{source.name}: --debug requires line 2 to be 'LOGICAL DEBUG' "
-                           "and line 3 to be 'PARAMETER (DEBUG = .FALSE.)' in fixed form.")
+            raise AocError(f"{source.name}: --debug requires standalone 'LOGICAL DEBUG' "
+                           "and 'PARAMETER (DEBUG = .FALSE.)' declarations in fixed form.")
         return source
     value = b".TRUE." if debug else b".FALSE."
-    lines[2] = parameter[1] + value + parameter[3]
+    for index, match in parameters:
+        lines[index] = match[1] + value + match[3]
     generated = folder / source.name
     generated.write_bytes(b"".join(lines))
     return generated
@@ -102,26 +116,27 @@ def compile_program(source, name, release=False, debug=False):
 
 
 def run_day(args):
+    day = int(args.solution[:2])
     # With --stdin the program reads the terminal or the runner's incoming pipe.
     if args.stdin:
-        executable = build(args.day, args.release, args.debug)
+        executable = build(args.solution, args.release, args.debug)
         return subprocess.run([str(executable)], cwd=ROOT).returncode
     if args.input:
         input_file = Path(args.input).resolve()
     else:
         folder = "examples" if args.example else "inputs"
-        input_file = ROOT / folder / f"day{args.day:02}.txt"
+        input_file = ROOT / folder / f"day{day:02}.txt"
     if args.example and (not input_file.is_file() or input_file.stat().st_size == 0):
         with redirect_stdout(sys.stderr):
-            download_examples(args.day)
+            download_examples(day)
         if not input_file.is_file() or input_file.stat().st_size == 0:
-            raise AocError(f"Choose an example block: python aoc.py examples {args.day} --select N")
+            raise AocError(f"Choose an example block: python aoc.py examples {day} --select N")
     if not input_file.is_file():
         raise AocError(f"Input not found: {input_file}\n"
-                       f"Paste your input there or run: python aoc.py download {args.day}")
+                       f"Paste your input there or run: python aoc.py download {day}")
     if input_file.stat().st_size == 0:
         raise AocError(f"Input is empty: {input_file}. Paste the puzzle example or input first.")
-    executable = build(args.day, args.release, args.debug)
+    executable = build(args.solution, args.release, args.debug)
     start = time.perf_counter()
     with input_file.open("rb") as stream:
         result = subprocess.run([str(executable)], stdin=stream, cwd=ROOT)
@@ -134,17 +149,20 @@ def read_expected(path):
     return path.read_text(encoding="utf-8").removesuffix("\n")
 
 
-def test_examples(day=None, release=False):
-    days = [day] if day else sorted(int(p.stem[3:]) for p in (ROOT / "days").glob("day[0-9][0-9].f"))
+def test_examples(solution=None, release=False):
+    solutions = [solution] if solution else sorted(
+        p.stem[3:] for p in (ROOT / "days").glob("day*.f")
+        if re.fullmatch(r"day(?:0[1-9]|1[0-9]|2[0-5])[a-z]?", p.stem))
     passed = failed = cases = 0
-    for number in days:
-        prefix = f"day{number:02}"
+    for selected in solutions:
+        prefix = f"day{selected[:2]}"
+        label = f"day{selected}"
         expected_files = sorted(p for p in (ROOT / "examples").glob(f"{prefix}*.expected")
                                 if p.stem == prefix or p.stem.startswith(prefix + "-"))
         if not expected_files:
-            print(f"SKIP {prefix}: no examples/{prefix}.expected yet")
+            print(f"SKIP {label}: no examples/{prefix}.expected yet")
             continue
-        executable = build(number, release)
+        executable = build(selected, release)
         for expected_file in expected_files:
             cases += 1
             expected = read_expected(expected_file)
@@ -156,20 +174,20 @@ def test_examples(day=None, release=False):
                                         capture_output=True, text=True)
             if result.returncode:
                 failed += 1
-                print(f"FAIL {expected_file.stem}: exit {result.returncode}")
+                print(f"FAIL {label}, {expected_file.stem}: exit {result.returncode}")
                 print(result.stdout + result.stderr, end="")
                 continue
             actual = result.stdout.removesuffix("\n")
             if actual == expected:
                 passed += 1
-                print(f"PASS {expected_file.stem}")
+                print(f"PASS {label}, {expected_file.stem}")
             else:
                 failed += 1
-                print(f"FAIL {expected_file.stem}: expected stdout {expected!r}, got {actual!r}")
+                print(f"FAIL {label}, {expected_file.stem}: expected stdout {expected!r}, got {actual!r}")
     if cases == 0:
         print("No example checks ran. Add a .expected file alongside an example .txt file.")
         return 1
-    print(f"{passed} passed, {failed} failed ({cases} example files)")
+    print(f"{passed} passed, {failed} failed ({cases} example runs)")
     return int(failed > 0)
 
 
@@ -321,7 +339,10 @@ def main(argv=None):
                             ("download", "download and cache your personal input"),
                             ("open", "open the puzzle in your browser")]:
         command = commands.add_parser(name, help=help_text)
-        command.add_argument("day", type=day_number)
+        if name in ("new", "build", "run"):
+            command.add_argument("solution", type=solution_id, help="day and optional variant letter, e.g. 1 or 1b")
+        else:
+            command.add_argument("day", type=day_number)
         if name in ("build", "run"):
             command.add_argument("--release", action="store_true", help="use -O3 instead of debug checks")
             command.add_argument("--debug", action="store_true", help="set the Fortran DEBUG parameter to .TRUE.")
@@ -335,18 +356,18 @@ def main(argv=None):
     examples.add_argument("--select", type=int, metavar="N", help="use code block N as this day's example")
     examples.add_argument("--refresh", action="store_true", help="fetch again, including newly unlocked Part 2")
     test = commands.add_parser("test", help="check expected answers for one day or all days")
-    test.add_argument("day", type=day_number, nargs="?")
+    test.add_argument("solution", type=solution_id, nargs="?", help="one solution, e.g. 1b; omitted checks all solutions")
     test.add_argument("--release", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
-            create_day(args.day)
+            create_day(args.solution)
         elif args.command == "build":
-            print(build(args.day, args.release, args.debug))
+            print(build(args.solution, args.release, args.debug))
         elif args.command == "run":
             return run_day(args)
         elif args.command == "test":
-            return test_examples(args.day, args.release)
+            return test_examples(args.solution, args.release)
         elif args.command == "download":
             download(args.day)
         elif args.command == "examples":

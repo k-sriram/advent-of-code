@@ -123,7 +123,7 @@ class ExampleChecks(unittest.TestCase):
         folder = self.root / 'examples'
         folder.mkdir()
         (folder / 'day01.txt').touch()
-        args = SimpleNamespace(input=None, example=True, stdin=False, day=1, release=False, debug=False)
+        args = SimpleNamespace(input=None, example=True, stdin=False, solution='01b', release=False, debug=False)
         with patch.object(runner.urllib.request, 'urlopen', return_value=self.response(SINGLE_PAGE)), \
                 patch.object(runner, 'build', return_value=Path('fake.exe')), \
                 patch.object(runner.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as execute:
@@ -132,7 +132,7 @@ class ExampleChecks(unittest.TestCase):
         self.assertEqual(Path(execute.call_args.kwargs['stdin'].name).read_bytes(), b'one\ntwo\n')
 
     def test_run_example_does_not_guess_between_blocks(self):
-        args = SimpleNamespace(input=None, example=True, stdin=False, day=1, release=False, debug=False)
+        args = SimpleNamespace(input=None, example=True, stdin=False, solution='01', release=False, debug=False)
         with patch.object(runner.urllib.request, 'urlopen', return_value=self.response()), \
                 patch.object(runner, 'build') as build:
             with self.assertRaisesRegex(runner.AocError, 'Choose an example block'):

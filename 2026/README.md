@@ -48,9 +48,36 @@ cmd /c "build\debug\day01\day01.exe < inputs\day01.txt"
 From the repository root, `python .\2026\aoc.py ...` or `./aoc.ps1 ...` runs the
 same commands. `new` preserves existing solutions and example files.
 
+## Multiple solutions for one day
+
+Add a single-letter suffix to keep another implementation of the same puzzle:
+
+```powershell
+python aoc.py new 1b
+python aoc.py run 1b --example
+python aoc.py run 1b
+python aoc.py run 1b --example --debug
+python aoc.py build 1b --release
+python aoc.py test 1b
+```
+
+`1b` selects `days/day01b.f`, while `1` continues to select `days/day01.f`.
+`01b` and `1B` also select `day01b.f`. New variants contain the normal standalone
+program skeleton and the `DEBUG` declarations on lines 2 and 3.
+
+Variants share their day's personal input, examples, and expected output:
+`1b` uses `inputs/day01.txt` or `examples/day01.txt`, and `test 1b` checks
+`examples/day01*.expected`. Each implementation has its own build directory and
+executable, such as `build/debug/day01b/day01b.exe`. All input options, `--debug`,
+and `--release` work for variants. Use the numeric day for downloading input or
+examples and opening the puzzle: `download 1`, `examples 1`, and `open 1`.
+
+`test 1` checks the original solution, `test 1b` checks that variant, and `test`
+without an argument checks every existing solution, including variants.
+
 ## Program debug output
 
-Keep these declarations on physical lines 2 and 3 of each day's source:
+Use these standalone fixed-form declarations in your source:
 
 ```fortran
       LOGICAL DEBUG
@@ -62,10 +89,13 @@ the compiled value is `.FALSE.`. This works with `--example`, `--input`, `--stdi
 and `--release`; `build 1 --debug` also supports it. You control diagnostic output
 using `IF (DEBUG)` in your program.
 
-The runner changes only the parameter value in a generated `.f` copy in the
-build folder. Your editable source keeps its contents and line endings. Includes
-beside the original source continue to work. A source without this header still
-builds normally, but `--debug` reports the missing convention. New days include
+The runner finds these declarations by content, independently of line number.
+You can insert comments or declarations before or between them. It changes all
+matching `DEBUG` parameters in the source, including ones in separate subroutines,
+only in a generated `.f` copy in the build folder. Comments and quoted text are
+left alone. Your editable source keeps its contents and line endings. Includes
+beside the original source continue to work. A source without these declarations
+still builds normally, but `--debug` reports the missing convention. New days include
 the header automatically. Example checks compile with `DEBUG = .FALSE.`.
 
 This flag controls your program's logical constant. Compiler debug checks remain
