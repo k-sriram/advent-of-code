@@ -7,7 +7,7 @@
       PARAMETER (MGRID = 200)
       CHARACTER(MGRID) CINPUT(MGRID)
       LOGICAL MAP(MGRID, MGRID)
-      INTEGER I, J, W, NROWS, NCOLS, RESULT
+      INTEGER I, J, W, H, NROWS, NCOLS, RESULT
 
       IF (DEBUG) WRITE(0, '(A)') 'PART 1'
 
@@ -55,6 +55,23 @@
    90       CONTINUE
    80    CONTINUE
    70 CONTINUE
+
+      PRINT '(I0)', RESULT
+
+C     Part 2
+      RESULT = 0
+      DO 100 I = 1, NROWS - 1
+         DO 110 J = 1, NCOLS - 1
+            IF (.NOT. MAP(J, I)) GO TO 110
+            DO 120 W = 1, MIN(NROWS - I, NCOLS - J)
+               DO 130 H = 0, MIN(NROWS - I - W, J - 1)
+                  IF (MAP(J, I) .AND. MAP(J + W, I + H) .AND.
+     *            MAP(J - H, I + W) .AND. MAP(J + W - H, I + W + H))
+     *            RESULT = RESULT + 1
+  130          CONTINUE
+  120       CONTINUE
+  110    CONTINUE
+  100 CONTINUE
 
       PRINT '(I0)', RESULT
 
