@@ -26,6 +26,7 @@ Other commands:
 ```powershell
 python aoc.py new 2
 python aoc.py run 1 --example
+python aoc.py run 1 --example 2
 python aoc.py run 1 --example --debug
 python aoc.py run 1 --input path/to/custom-input.txt
 python aoc.py run 1 --stdin
@@ -46,7 +47,9 @@ cmd /c "build\debug\day01\day01.exe < inputs\day01.txt"
 ```
 
 From the repository root, `python .\2026\aoc.py ...` or `./aoc.ps1 ...` runs the
-same commands. `new` preserves existing solutions and example files.
+same commands. `new` creates only the program source and preserves existing
+solutions and examples. Use `add_example` to create the numbered input/answer
+pair; no empty example placeholder is reserved.
 
 ## Multiple solutions for one day
 
@@ -66,11 +69,13 @@ python aoc.py test 1b
 program skeleton and the `DEBUG` declarations on lines 2 and 3.
 
 Variants share their day's personal input, examples, and expected output:
-`1b` uses `inputs/day01.txt` or `examples/day01.txt`, and `test 1b` checks
-`examples/day01*.expected`. Each implementation has its own build directory and
-executable, such as `build/debug/day01b/day01b.exe`. All input options, `--debug`,
-and `--release` work for variants. Use the numeric day for downloading input or
-examples and opening the puzzle: `download 1`, `examples 1`, and `open 1`.
+`1b` uses `inputs/day01.txt` or numbered examples such as `examples/day01-01.txt`.
+`test 1b` checks every numbered example for Day 1. Each implementation has its
+own build directory and executable, such as `build/debug/day01b/day01b.exe`.
+All input options, `--debug`, and `--release` work for variants. Use the numeric
+day for downloading personal
+input, adding examples, or opening the puzzle: `download 1`, `add_example 1`,
+and `open 1`.
 
 `test 1` checks the original solution, `test 1b` checks that variant, and `test`
 without an argument checks every existing solution, including variants.
@@ -142,26 +147,6 @@ your browser's Advent of Code `session` cookie in `session.cookie`, or set
 input is reused. You can also save an input file yourself. Submit answers on the
 Advent of Code website.
 
-## Download examples
-
-```powershell
-python aoc.py examples 1
-python aoc.py examples 1 --select 1
-python aoc.py examples 1 --refresh
-```
-
-The first command downloads code blocks from the puzzle description into
-`examples/downloaded/day01/`. A single block is selected automatically when
-`examples/day01.txt` is missing or empty. Multiple blocks may include worked
-diagrams: inspect them and use `--select N` to choose your example input.
-Without `--select`, an existing nonempty example is kept.
-
-`run --example` also tries downloading a missing or empty example. Public
-examples need no cookie. `--refresh` fetches the page again, including Part 2 if
-your session has unlocked it. Pages, selected examples, and downloaded blocks
-are cached locally and gitignored. The downloader never reads or parses input
-on behalf of your Fortran program.
-
 ## Add an example
 
 ```powershell
@@ -176,19 +161,31 @@ answer blank when there is no expectation for that part.
 
 The helper creates `examples/day02-mm.txt` and `examples/day02-mm.expected` at
 the lowest available positive number, starting with `01` and filling gaps.
-An existing input or expected file reserves its number, including older names
-such as `day02-2.txt`. The default `day02.txt` is separate from this numbering.
+An existing input or expected file reserves its number. All example inputs use
+`dayNN-MM.txt`, with matching `dayNN-MM.expected` answer files. Numbers have at
+least two digits: `01`, `02`, and so on.
 Existing files are never overwritten. Example text keeps its blank lines and
 spaces; the expected file always has two lines so blank answers retain their
 part positions. Cancelling a prompt saves nothing.
 
 Run this command in an interactive terminal. EOF cannot separate the example
-from later answers in a closed input pipe. The created files follow the existing
-example and expected-file gitignore rules.
+from later answers in a closed input pipe. Example inputs and expected answers
+can be committed; your session cookie and personal puzzle inputs are gitignored.
+
+Run a particular numbered example with:
+
+```powershell
+python aoc.py run 2 --example
+python aoc.py run 2 --example 3
+```
+
+`--example` defaults to `01`; `--example 3` uses `examples/day02-03.txt`.
+Variants share these files, so `run 2b --example 3` uses the same input.
+Examples are entered with `add_example`; the runner does not download them.
 
 ## Check each part against examples
 
-Create `examples/day01.expected` with the expected Part 1 answer on line 1 and
+Create `examples/day01-01.expected` with the expected Part 1 answer on line 1 and
 the expected Part 2 answer on line 2, then run:
 
 ```powershell
@@ -216,8 +213,10 @@ part fails, any program exits with an error, or no answers were checked.
 
 Expected files may contain at most two lines. Nonblank answers are compared
 exactly, including spaces; line endings are normalized and a final newline is
-optional. Additional cases use pairs such as `day01-small.txt` and
-`day01-small.expected`. Every variant uses the same day's expectations.
+optional. Additional cases use pairs such as `day01-02.txt` and
+`day01-02.expected`. Cases are checked in numeric order. An input without an
+expected file still runs and prints its answers as skipped. Every variant uses
+the same day's examples and expectations.
 
 The runner's own checks are `python -B -m unittest discover -s tests -v`. These
 use temporary test programs, not helpers linked into your solutions.

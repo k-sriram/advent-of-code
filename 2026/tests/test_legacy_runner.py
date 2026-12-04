@@ -78,7 +78,7 @@ class RunnerChecks(unittest.TestCase):
 
     def fixture(self):
         (self.root / "days" / "day01.f").write_text(FIXTURE, encoding="utf-8")
-        (self.root / "examples" / "day01.txt").write_bytes(b"  first\r\n\r\nlast")
+        (self.root / "examples" / "day01-01.txt").write_bytes(b"  first\r\n\r\nlast")
 
     def test_scaffold_is_bare_fixed_form_and_preserves_existing_work(self):
         result = self.command("new", "2")
@@ -90,6 +90,7 @@ class RunnerChecks(unittest.TestCase):
         self.assertNotIn("USE ", code.upper())
         self.assertNotIn("CONTAINS", code.upper())
         self.assertTrue(all(len(line) <= 72 for line in code.splitlines()))
+        self.assertFalse(list((self.root / "examples").iterdir()))
         source.write_text("keep my work", encoding="utf-8")
         self.command("new", "02")
         self.assertEqual(source.read_text(), "keep my work")
@@ -97,14 +98,14 @@ class RunnerChecks(unittest.TestCase):
     def test_new_variant_preserves_existing_solution_and_shared_example(self):
         self.fixture()
         original = (self.root / "days" / "day01.f").read_bytes()
-        example = (self.root / "examples" / "day01.txt").read_bytes()
+        example = (self.root / "examples" / "day01-01.txt").read_bytes()
         result = self.command("new", "1b")
         self.assertEqual(result.returncode, 0, result.stderr)
         variant = self.root / "days" / "day01b.f"
         self.assertEqual(variant.read_text().splitlines()[:3], [
             "      PROGRAM DAY01B", "      LOGICAL DEBUG", "      PARAMETER (DEBUG = .FALSE.)"])
         self.assertEqual((self.root / "days" / "day01.f").read_bytes(), original)
-        self.assertEqual((self.root / "examples" / "day01.txt").read_bytes(), example)
+        self.assertEqual((self.root / "examples" / "day01-01.txt").read_bytes(), example)
         self.assertFalse((self.root / "examples" / "day01b.txt").exists())
         variant.write_text("keep variant", encoding="utf-8")
         result = self.command("new", "01B")
@@ -140,17 +141,17 @@ class RunnerChecks(unittest.TestCase):
         source = self.debug_fixture()
         source.with_name("day01b.f").write_bytes(source.read_bytes())
         (self.root / "days" / "day01-not-a-solution.f").write_text("not Fortran", encoding="utf-8")
-        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("123\n", encoding="utf-8")
         result = self.command("test", "1b")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS day01b, day01", result.stdout)
+        self.assertIn("PASS day01b, day01-01", result.stdout)
         self.assertIn("1 passed, 0 failed", result.stdout)
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("day01b", result.stdout)
         result = self.command("test")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS day01b, day01", result.stdout)
+        self.assertIn("PASS day01b, day01-01", result.stdout)
         self.assertIn("2 passed, 0 failed", result.stdout)
         source.unlink()
         result = self.command("test")
@@ -181,6 +182,15 @@ class RunnerChecks(unittest.TestCase):
             self.assertEqual(result.stdout, "  first\n\nlast\n")
             self.assertIn("Time:", result.stderr)
 
+    def test_run_selects_the_requested_numbered_example_for_a_variant(self):
+        self.fixture()
+        source = self.root / "days" / "day01.f"
+        source.with_name("day01b.f").write_bytes(source.read_bytes())
+        (self.root / "examples" / "day01-02.txt").write_text("second example\n", encoding="utf-8")
+        result = self.command("run", "1b", "--example", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "second example\n")
+
     def debug_fixture(self):
         source = self.root / "days" / "day01.f"
         source.write_bytes(b"      PROGRAM DBGCHK\r\n"
@@ -191,7 +201,7 @@ class RunnerChecks(unittest.TestCase):
                            b"      IF (DEBUG) WRITE(0,'(A)') 'DEBUG ON'\r\n"
                            b"      WRITE(*,'(I3)') N\r\n"
                            b"      END\r\n")
-        (self.root / "examples" / "day01.txt").write_bytes(b"123\n")
+        (self.root / "examples" / "day01-01.txt").write_bytes(b"123\n")
         (self.root / "inputs" / "day01.txt").write_bytes(b"123\n")
         return source
 
@@ -318,8 +328,8 @@ class RunnerChecks(unittest.TestCase):
 
     def test_expected_answers_compare_each_part_and_preserve_spacing(self):
         self.fixture()
-        (self.root / "examples" / "day01.txt").write_text("  first\nsecond\n", encoding="utf-8")
-        expected = self.root / "examples" / "day01.expected"
+        (self.root / "examples" / "day01-01.txt").write_text("  first\nsecond\n", encoding="utf-8")
+        expected = self.root / "examples" / "day01-01.expected"
         expected.write_text("  first\nsecond\n", encoding="utf-8")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -333,15 +343,15 @@ class RunnerChecks(unittest.TestCase):
 
     def test_empty_expectations_run_and_print_answers_as_skipped(self):
         self.answer_fixture("123", "456")
-        (self.root / "examples" / "day01.expected").write_text("", encoding="utf-8")
-        (self.root / "examples" / "day01-second.txt").write_text("anything", encoding="utf-8")
-        (self.root / "examples" / "day01-second.expected").write_text(" \n\t\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("", encoding="utf-8")
+        (self.root / "examples" / "day01-02.txt").write_text("anything", encoding="utf-8")
+        (self.root / "examples" / "day01-02.expected").write_text(" \n\t\n", encoding="utf-8")
         result = self.command("test")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Part 1: 0 passed, 0 failed, 2 skipped", result.stdout)
         self.assertIn("Part 2: 0 passed, 0 failed, 2 skipped", result.stdout)
         self.assertIn("No example checks ran", result.stdout)
-        for example in ["day01", "day01-second"]:
+        for example in ["day01-01", "day01-02"]:
             self.assertIn(f"SKIP day01, {example}, part 1: '123' (no expected answer)", result.stdout)
             self.assertIn(f"SKIP day01, {example}, part 2: '456' (no expected answer)", result.stdout)
 
@@ -356,23 +366,23 @@ class RunnerChecks(unittest.TestCase):
         statements.append("      END")
         source = self.root / "days" / "day01.f"
         source.write_text("\n".join(statements) + "\n", encoding="utf-8")
-        (self.root / "examples" / "day01.txt").write_text("fixture input\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.txt").write_text("fixture input\n", encoding="utf-8")
         return source
 
     def test_missing_part_two_does_not_hide_part_one_pass(self):
         self.answer_fixture("186276")
-        (self.root / "examples" / "day01.expected").write_text("186276\n193050\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("186276\n193050\n", encoding="utf-8")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("PASS day01, day01, part 1", result.stdout)
-        self.assertIn("FAIL day01, day01, part 2", result.stdout)
+        self.assertIn("PASS day01, day01-01, part 1", result.stdout)
+        self.assertIn("FAIL day01, day01-01, part 2", result.stdout)
         self.assertIn("got <missing output>", result.stdout)
         self.assertIn("Part 1: 1 passed, 0 failed, 0 skipped", result.stdout)
         self.assertIn("Part 2: 0 passed, 1 failed, 0 skipped", result.stdout)
 
     def test_parts_without_expectations_print_answers_and_are_skipped(self):
         self.answer_fixture("123", "456")
-        expected = self.root / "examples" / "day01.expected"
+        expected = self.root / "examples" / "day01-01.expected"
         for content, first, second in [
                 ("123\n", "1 passed, 0 failed, 0 skipped", "0 passed, 0 failed, 1 skipped"),
                 ("\n456\n", "0 passed, 0 failed, 1 skipped", "1 passed, 0 failed, 0 skipped")]:
@@ -383,42 +393,42 @@ class RunnerChecks(unittest.TestCase):
                 self.assertIn(f"Part 1: {first}", result.stdout)
                 self.assertIn(f"Part 2: {second}", result.stdout)
                 part, answer = (2, "456") if content == "123\n" else (1, "123")
-                self.assertIn(f"SKIP day01, day01, part {part}: {answer!r} (no expected answer)", result.stdout)
+                self.assertIn(f"SKIP day01, day01-01, part {part}: {answer!r} (no expected answer)", result.stdout)
 
     def test_single_output_is_always_part_one_and_blank_lines_keep_positions(self):
-        expected = self.root / "examples" / "day01.expected"
+        expected = self.root / "examples" / "day01-01.expected"
         expected.write_text("\n456\n", encoding="utf-8")
         self.answer_fixture("456")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Part 1: 0 passed, 0 failed, 1 skipped", result.stdout)
-        self.assertIn("SKIP day01, day01, part 1: '456' (no expected answer)", result.stdout)
+        self.assertIn("SKIP day01, day01-01, part 1: '456' (no expected answer)", result.stdout)
         self.assertIn("Part 2: 0 passed, 1 failed, 0 skipped", result.stdout)
         self.answer_fixture("", "456")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("SKIP day01, day01, part 1: '' (no expected answer)", result.stdout)
+        self.assertIn("SKIP day01, day01-01, part 1: '' (no expected answer)", result.stdout)
         self.assertIn("Part 2: 1 passed, 0 failed, 0 skipped", result.stdout)
 
     def test_absent_unchecked_output_does_not_invent_an_answer(self):
         self.answer_fixture("123")
-        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("123\n", encoding="utf-8")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("SKIP day01, day01, part 2: no expected answer\n", result.stdout)
+        self.assertIn("SKIP day01, day01-01, part 2: no expected answer\n", result.stdout)
 
     def test_runtime_error_without_expectations_still_fails_with_other_passing_cases(self):
         source = self.answer_fixture("123")
         source.write_text("      PROGRAM ERROR\n      INTEGER N\n      READ(*,*) N\n      PRINT '(I0)', N\n      IF (N.EQ.456) STOP 7\n      END\n", encoding="utf-8")
-        (self.root / "examples" / "day01.txt").write_text("123\n", encoding="utf-8")
-        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
-        (self.root / "examples" / "day01-second.txt").write_text("456\n", encoding="utf-8")
-        (self.root / "examples" / "day01-second.expected").write_text("\n\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.txt").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-02.txt").write_text("456\n", encoding="utf-8")
+        (self.root / "examples" / "day01-02.expected").write_text("\n\n", encoding="utf-8")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("PASS day01, day01, part 1", result.stdout)
-        self.assertIn("FAIL day01, day01-second: exit 7", result.stdout)
-        self.assertIn("SKIP day01, day01-second, part 1: '456' (no expected answer)", result.stdout)
+        self.assertIn("PASS day01, day01-01, part 1", result.stdout)
+        self.assertIn("FAIL day01, day01-02: exit 7", result.stdout)
+        self.assertIn("SKIP day01, day01-02, part 1: '456' (no expected answer)", result.stdout)
         self.assertIn("STOP 7", result.stderr)
 
     def test_part_totals_span_multiple_examples_and_partial_variants(self):
@@ -427,28 +437,28 @@ class RunnerChecks(unittest.TestCase):
         self.answer_fixture("123")
         source.with_name("day01b.f").write_bytes(source.read_bytes())
         source.write_bytes(original)
-        (self.root / "examples" / "day01.expected").write_text("123\n456\n", encoding="utf-8")
-        (self.root / "examples" / "day01-small.expected").write_text("123\n", encoding="utf-8")
-        (self.root / "examples" / "day01-small.txt").write_text("fixture input\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("123\n456\n", encoding="utf-8")
+        (self.root / "examples" / "day01-02.expected").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-02.txt").write_text("fixture input\n", encoding="utf-8")
         result = self.command("test")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Part 1: 4 passed, 0 failed, 0 skipped", result.stdout)
         self.assertIn("Part 2: 1 passed, 1 failed, 2 skipped", result.stdout)
-        self.assertIn("PASS day01b, day01, part 1", result.stdout)
-        self.assertIn("FAIL day01b, day01, part 2", result.stdout)
+        self.assertIn("PASS day01b, day01-01, part 1", result.stdout)
+        self.assertIn("FAIL day01b, day01-01, part 2", result.stdout)
         self.assertEqual(source.read_bytes(), original)
 
     def test_expected_files_have_at_most_two_lines(self):
         self.answer_fixture("123", "456")
-        (self.root / "examples" / "day01.expected").write_text("123\n456\n789\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("123\n456\n789\n", encoding="utf-8")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("day01.expected: expected at most two lines", result.stderr)
+        self.assertIn("day01-01.expected: expected at most two lines", result.stderr)
 
     def test_runtime_errors_fail_only_parts_with_expectations(self):
         source = self.answer_fixture("123")
         source.write_text(source.read_text().replace("      END", "      STOP 7\n      END"), encoding="utf-8")
-        (self.root / "examples" / "day01.expected").write_text("123\n", encoding="utf-8")
+        (self.root / "examples" / "day01-01.expected").write_text("123\n", encoding="utf-8")
         result = self.command("test", "1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Part 1: 0 passed, 1 failed, 0 skipped", result.stdout)

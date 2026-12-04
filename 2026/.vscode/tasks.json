@@ -5,7 +5,7 @@
       "label": "AoC: run example",
       "type": "process",
       "command": "python",
-      "args": ["${workspaceFolder}/aoc.py", "run", "${input:day}", "--example"],
+      "args": ["${workspaceFolder}/aoc.py", "run", "${input:day}", "--example", "${input:example}"],
       "group": {"kind": "build", "isDefault": true},
       "problemMatcher": "$gcc"
     },
@@ -33,6 +33,7 @@
     }
   ],
   "inputs": [
-    {"id": "day", "type": "promptString", "description": "Advent of Code day", "default": "1"}
+    {"id": "day", "type": "promptString", "description": "Advent of Code day", "default": "1"},
+    {"id": "example", "type": "promptString", "description": "Example number", "default": "1"}
   ]
 }

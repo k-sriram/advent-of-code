@@ -2,8 +2,6 @@
 """Small, dependency-free command runner for Fortran Advent of Code solutions."""
 
 import argparse
-from contextlib import redirect_stdout
-from html.parser import HTMLParser
 import os
 from pathlib import Path
 import re
@@ -40,18 +38,38 @@ def solution_id(value):
     return f"{day_number(match[1]):02}{match[2]}"
 
 
+def example_number(value):
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("example number must be a positive integer") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError("example number must be a positive integer")
+    return number
+
+
+def example_cases(day):
+    folder = ROOT / "examples"
+    numbers = set()
+    for path in folder.glob(f"day{day:02}-*"):
+        match = re.fullmatch(rf"day{day:02}-([0-9]+)\.(?:txt|expected)", path.name)
+        if path.is_file() and match:
+            number = int(match[1])
+            if number > 0 and match[1] == f"{number:02}":
+                numbers.add(number)
+    return [folder / f"day{day:02}-{number:02}" for number in sorted(numbers)]
+
+
 def create_day(solution):
     source = ROOT / "days" / f"day{solution}.f"
-    example = ROOT / "examples" / f"day{solution[:2]}.txt"
     source.parent.mkdir(parents=True, exist_ok=True)
-    example.parent.mkdir(parents=True, exist_ok=True)
     template = (ROOT / "templates" / "day.f").read_text(encoding="utf-8")
-    for path, content in [(source, template.replace("@DAY@", solution.upper())), (example, "")]:
-        if path.exists():
-            print(f"Kept {path.relative_to(ROOT)}")
-        else:
-            path.write_text(content, encoding="utf-8")
-            print(f"Created {path.relative_to(ROOT)}")
+    if source.exists():
+        print(f"Kept {source.relative_to(ROOT)}")
+    else:
+        source.write_text(template.replace("@DAY@", solution.upper()), encoding="utf-8")
+        print(f"Created {source.relative_to(ROOT)}")
+    print(f"Add an example: python aoc.py add_example {int(solution[:2])}")
     print(f"Run: python aoc.py run {solution.lstrip('0')} --example")
 
 
@@ -165,14 +183,13 @@ def run_day(args):
         return subprocess.run([str(executable)], cwd=ROOT).returncode
     if args.input:
         input_file = Path(args.input).resolve()
+    elif args.example is not None:
+        input_file = ROOT / "examples" / f"day{day:02}-{args.example:02}.txt"
+        if not input_file.is_file():
+            raise AocError(f"Example input not found: {input_file}\n"
+                           f"Add one with: python aoc.py add_example {day}")
     else:
-        folder = "examples" if args.example else "inputs"
-        input_file = ROOT / folder / f"day{day:02}.txt"
-    if args.example and (not input_file.is_file() or input_file.stat().st_size == 0):
-        with redirect_stdout(sys.stderr):
-            download_examples(day)
-        if not input_file.is_file() or input_file.stat().st_size == 0:
-            raise AocError(f"Choose an example block: python aoc.py examples {day} --select N")
+        input_file = ROOT / "inputs" / f"day{day:02}.txt"
     if not input_file.is_file():
         raise AocError(f"Input not found: {input_file}\n"
                        f"Paste your input there or run: python aoc.py download {day}")
@@ -202,22 +219,21 @@ def test_examples(solution=None, release=False):
     cases = 0
     runtime_failed = False
     for selected in solutions:
-        prefix = f"day{selected[:2]}"
         label = f"day{selected}"
-        expected_files = sorted(p for p in (ROOT / "examples").glob(f"{prefix}*.expected")
-                                if p.stem == prefix or p.stem.startswith(prefix + "-"))
-        if not expected_files:
-            print(f"SKIP {label}: no examples/{prefix}.expected yet")
+        examples = example_cases(int(selected[:2]))
+        if not examples:
+            print(f"SKIP {label}: no numbered examples for day {int(selected[:2])}")
             continue
         executable = None
-        for expected_file in expected_files:
+        for example in examples:
             cases += 1
-            expected = read_expected(expected_file)
-            if executable is None:
-                executable = build(selected, release)
-            input_file = expected_file.with_suffix(".txt")
+            expected_file = example.with_suffix(".expected")
+            expected = read_expected(expected_file) if expected_file.is_file() else [None, None]
+            input_file = example.with_suffix(".txt")
             if not input_file.is_file():
                 raise AocError(f"Missing example input: {input_file}")
+            if executable is None:
+                executable = build(selected, release)
             with input_file.open("rb") as stream:
                 result = subprocess.run([str(executable)], stdin=stream, cwd=ROOT,
                                         capture_output=True, text=True)
@@ -304,102 +320,6 @@ def download(day):
     print(f"Saved {target}")
 
 
-class ExampleParser(HTMLParser):
-    """Extract literal pre/code blocks from puzzle articles, excluding page chrome."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.article_count = 0
-        self.part = None
-        self.in_pre = False
-        self.in_code = False
-        self.pieces = []
-        self.blocks = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "article" and "day-desc" in (dict(attrs).get("class") or "").split():
-            self.article_count += 1
-            self.part = self.article_count
-        elif tag == "pre" and self.part is not None:
-            self.in_pre = True
-        elif tag == "code" and self.in_pre:
-            self.in_code = True
-            self.pieces = []
-        elif tag == "br" and self.in_code:
-            self.pieces.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag == "code" and self.in_code:
-            text = "".join(self.pieces)
-            if text.strip():
-                self.blocks.append((self.part, text))
-            self.in_code = False
-        elif tag == "pre":
-            self.in_pre = self.in_code = False
-        elif tag == "article":
-            self.part = None
-            self.in_pre = self.in_code = False
-
-    def handle_data(self, data):
-        if self.in_code:
-            self.pieces.append(data)
-
-
-def parse_examples(html):
-    parser = ExampleParser()
-    parser.feed(html)
-    parser.close()
-    if not parser.article_count:
-        raise AocError("The page has no puzzle description. Check the day, unlock time, and session cookie.")
-    if not parser.blocks:
-        raise AocError("No example code blocks were found in the puzzle description.")
-    return parser.blocks
-
-
-def download_examples(day, select=None, refresh=False):
-    if select is not None and select < 1:
-        raise AocError("Example block numbers start at 1.")
-    cache = ROOT / ".cache" / f"day{day:02}.html"
-    if cache.is_file() and not refresh:
-        html = cache.read_text(encoding="utf-8")
-        blocks = parse_examples(html)
-        print(f"Using cached puzzle page for day {day}; --refresh fetches newly unlocked text.")
-    else:
-        content, content_type = fetch(f"https://adventofcode.com/{YEAR}/day/{day}", require_session=False)
-        if "text/html" not in content_type.lower():
-            raise AocError("The server did not return a puzzle page. Nothing was saved.")
-        html = content.decode("utf-8")
-        blocks = parse_examples(html)
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(html, encoding="utf-8")
-    if select is not None and select > len(blocks):
-        raise AocError(f"Only {len(blocks)} example blocks found; choose a number from 1 to {len(blocks)}.")
-    folder = ROOT / "examples" / "downloaded" / f"day{day:02}"
-    folder.mkdir(parents=True, exist_ok=True)
-    for number, (part, text) in enumerate(blocks, 1):
-        candidate = folder / f"block{number:02}.txt"
-        # Explicit newline handling preserves spaces, blank records, and the final newline.
-        candidate.write_text(text, encoding="utf-8", newline="")
-        print(f"{number}: part {part}, {len(text.splitlines())} lines -> {candidate.relative_to(ROOT)}")
-    target = ROOT / "examples" / f"day{day:02}.txt"
-    populated = target.is_file() and target.stat().st_size > 0
-    if select is None:
-        if populated:
-            print(f"Kept {target.relative_to(ROOT)}. Use --select N to choose a different block.")
-            return
-        if len(blocks) > 1:
-            print(f"Several blocks may include inputs or worked diagrams. Inspect them, then run:\n"
-                  f"python aoc.py examples {day} --select N")
-            return
-        select = 1
-    text = blocks[select - 1][1]
-    changed = populated and target.read_text(encoding="utf-8") != text
-    target.write_text(text, encoding="utf-8", newline="")
-    print(f"Selected block {select} -> {target.relative_to(ROOT)}")
-    if changed and target.with_suffix(".expected").is_file():
-        print(f"Example input changed; check {target.with_suffix('.expected').relative_to(ROOT)} answers.")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -418,13 +338,10 @@ def main(argv=None):
             command.add_argument("--debug", action="store_true", help="set the Fortran DEBUG parameter to .TRUE.")
         if name == "run":
             inputs = command.add_mutually_exclusive_group()
-            inputs.add_argument("-e", "--example", action="store_true")
+            inputs.add_argument("-e", "--example", nargs="?", const=1, type=example_number,
+                                metavar="N", help="use numbered example N (default: 1)")
             inputs.add_argument("-i", "--input", help="custom input path, relative to the current directory")
             inputs.add_argument("--stdin", action="store_true", help="read from the terminal or an incoming pipe")
-    examples = commands.add_parser("examples", help="download and select puzzle example code blocks")
-    examples.add_argument("day", type=day_number)
-    examples.add_argument("--select", type=int, metavar="N", help="use code block N as this day's example")
-    examples.add_argument("--refresh", action="store_true", help="fetch again, including newly unlocked Part 2")
     test = commands.add_parser("test", help="check expected answers for one day or all days")
     test.add_argument("solution", type=solution_id, nargs="?", help="one solution, e.g. 1b; omitted checks all solutions")
     test.add_argument("--release", action="store_true")
@@ -442,8 +359,6 @@ def main(argv=None):
             return test_examples(args.solution, args.release)
         elif args.command == "download":
             download(args.day)
-        elif args.command == "examples":
-            download_examples(args.day, select=args.select, refresh=args.refresh)
         elif args.command == "open":
             url = f"https://adventofcode.com/{YEAR}/day/{args.day}"
             print(url)
