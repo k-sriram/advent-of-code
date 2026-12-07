@@ -1,4 +1,4 @@
-# Advent of Code 2026 — FORTRAN 77 style
+# Advent of Code 2026 — fixed-form Fortran
 
 Each solution is a standalone fixed-form `.f` program. You write all input
 reading, parsing, algorithms, and output yourself. A new day contains a
@@ -32,6 +32,7 @@ python aoc.py run 1 --input path/to/custom-input.txt
 python aoc.py run 1 --stdin
 python aoc.py run 1 --release
 python aoc.py build 1
+python aoc.py setup stdlib
 python aoc.py open 1
 ```
 
@@ -128,12 +129,50 @@ variables without adding a declaration policy to the source skeleton.
 
 `-std=legacy` accepts legacy extensions; it does not enforce a strict
 FORTRAN-77-only subset. Fixed form controls layout, rather than the language
-version. The scaffold supplies no modern Fortran modules or solution helpers.
+version. Your solutions can use modern language features while keeping this
+layout. The scaffold supplies no input-parsing or algorithm helpers.
 
 Debug builds use `-g -O0`, runtime/bounds checks, backtraces, floating-point
 exception traps, and signed integer overflow traps. `--release` uses `-O3`.
 Executables stay in `build/debug/dayNN/` or `build/release/dayNN/`.
 Set `FC` to a GNU Fortran executable/path if it is not named `gfortran` on PATH.
+
+## Optional Fortran standard library
+
+Run this once to download, build, and check Fortran-lang's stdlib:
+
+```powershell
+python aoc.py setup stdlib
+```
+
+The first build can take several minutes. The command prints the location of
+`setup.log` for the full compiler output. It finishes by compiling and running
+a sorting and hash-map check. Repeating the command reuses a completed setup.
+
+After setup, normal `build`, `run`, and `test` commands automatically supply the
+module search path and link stdlib. Add the modules you want in your own source,
+before `IMPLICIT NONE`, for example:
+
+```fortran
+      USE STDLIB_SORTING, ONLY: ORD_SORT
+```
+
+No special run option is needed. Solutions without stdlib also work before
+setup. If a source uses a stdlib module before it is available, the runner gives
+the setup command instead of attempting a download during the build.
+
+Dependencies stay in the gitignored `.deps/` directory beside `aoc.py`. Windows
+x86-64 setup downloads a private fpm executable; it does not install tools
+globally or require additional Python packages. On other platforms, install
+fpm 0.14 or newer first. The setup pins stdlib 0.8.1 at revision
+`5e7349782ffc5ac6955360d246dc2be0490a1d76` and the Windows fpm tool at 0.14.0;
+downloads are checked against their pinned SHA-256 hashes.
+
+The library cache is specific to the compiler path, version, target, and stdlib
+build flags. If you change `FC` or upgrade the compiler, rerun `setup stdlib` to
+build compatible module files. The library is built with optimization; checked
+and `--release` solution builds share it while retaining their own compiler
+flags. Network access is only required for an uncached setup.
 
 ## Download puzzle input
 

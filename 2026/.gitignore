@@ -1,4 +1,5 @@
 /build/
+/.deps/
 /inputs/*
 !/inputs/.gitkeep
 /session.cookie

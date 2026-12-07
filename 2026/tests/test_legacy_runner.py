@@ -50,7 +50,7 @@ class RunnerChecks(unittest.TestCase):
         self.addCleanup(self.cleanup_temporary)
         self.root = Path(self.temporary.name) / "2026"
         shutil.copytree(SOURCE_ROOT, self.root, ignore=shutil.ignore_patterns(
-            "build", "__pycache__", ".cache", "days", "examples", "inputs", "session.cookie"))
+            "build", ".deps", "__pycache__", ".cache", "days", "examples", "inputs", "session.cookie"))
         for folder in ("days", "examples", "inputs"):
             (self.root / folder).mkdir()
         self.root_patch = patch.object(runner, "ROOT", self.root)
