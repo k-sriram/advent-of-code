@@ -241,6 +241,68 @@ class RunnerChecks(unittest.TestCase):
         self.assertIn("DEBUG ON", result.stderr)
         self.assertEqual(source.read_bytes(), original)
 
+    def test_combined_debug_declaration_toggles_and_preserves_source(self):
+        for declaration in [b"      logical, parameter :: debug = .false. ! keep\r\n",
+                            b"         LOGICAL , PARAMETER::DEBUG=.TRUE.\r\n"]:
+            with self.subTest(declaration=declaration):
+                source = self.debug_fixture()
+                original = source.read_bytes().replace(
+                    b"      LOGICAL DEBUG\r\n      PARAMETER (DEBUG = .FALSE.)\r\n", declaration)
+                source.write_bytes(original)
+                stored = b".false." if b".false." in declaration else b".TRUE."
+                for flags, enabled in [((), False), (("--debug",), True), ((), False),
+                                       (("--debug", "--release"), True)]:
+                    result = self.command("run", "1", "--example", *flags)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, "123\n")
+                    self.assertEqual("DEBUG ON" in result.stderr, enabled)
+                    self.assertEqual(source.read_bytes(), original)
+                    mode = "release" if "--release" in flags else "debug"
+                    generated = self.root / "build" / mode / "day01" / "day01.f"
+                    value = b".TRUE." if enabled else b".FALSE."
+                    self.assertEqual(generated.read_bytes(), original.replace(stored, value, 1))
+
+    def test_combined_and_separate_debug_parameters_share_the_flag(self):
+        source = self.debug_fixture()
+        original = source.read_bytes().replace(
+            b"      LOGICAL DEBUG\r\n      PARAMETER (DEBUG = .FALSE.)\r\n",
+            b"      logical, parameter :: debug = .true.\r\n")
+        original = original.replace(b"      READ(*,*) N", b"      CALL REPORT\r\n      READ(*,*) N")
+        original += (b"\r\n      SUBROUTINE REPORT\r\n"
+                     b"      LOGICAL DEBUG\r\n"
+                     b"      PARAMETER (DEBUG = .FALSE.)\r\n"
+                     b"      IF (DEBUG) WRITE(0,'(A)') 'SUB DEBUG ON'\r\n"
+                     b"      END\r\n")
+        source.write_bytes(original)
+        for flags, enabled in [(("--debug",), True), ((), False)]:
+            result = self.command("run", "1", "--example", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "123\n")
+            self.assertEqual(result.stderr.count("DEBUG ON"), 2 if enabled else 0)
+            self.assertEqual(source.read_bytes(), original)
+
+    def test_combined_debug_matching_ignores_comments_and_quoted_text(self):
+        source = self.root / "days" / "day01.f"
+        original = (b"      program test\r\n"
+                    b"C     logical, parameter :: debug = .false.\r\n"
+                    b"      ! logical, parameter :: debug = .false.\r\n"
+                    b"      logical, parameter :: debug = .false. ! preserve\r\n"
+                    b"      character*36 text\r\n"
+                    b"      data text /'logical, parameter :: debug = .false.'/\r\n"
+                    b"      end\r\n")
+        source.write_bytes(original)
+        folder = self.root / "generated"
+        folder.mkdir()
+        generated = runner.configured_source(source, folder, True)
+        self.assertEqual(generated.read_bytes(), original.replace(
+            b"      logical, parameter :: debug = .false. ! preserve",
+            b"      logical, parameter :: debug = .TRUE. ! preserve"))
+        self.assertEqual(source.read_bytes(), original)
+        for commented in [b"C     ", b"      ! "]:
+            source.write_bytes(commented + b"logical, parameter :: debug = .false.\n")
+            with self.assertRaisesRegex(runner.AocError, "LOGICAL, PARAMETER"):
+                runner.configured_source(source, folder, True)
+
     def test_debug_requires_conventional_header_and_build_supports_flag(self):
         self.fixture()
         result = self.command("build", "1", "--debug")

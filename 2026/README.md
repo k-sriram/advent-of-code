@@ -90,13 +90,20 @@ Use these standalone fixed-form declarations in your source:
       PARAMETER (DEBUG = .FALSE.)
 ```
 
+The equivalent one-line declaration also works:
+
+```fortran
+      logical, parameter :: debug = .false.
+```
+
 `python aoc.py run 1 --debug` compiles with `DEBUG = .TRUE.`. Without the flag,
 the compiled value is `.FALSE.`. This works with `--example`, `--input`, `--stdin`,
 and `--release`; `build 1 --debug` also supports it. You control diagnostic output
 using `IF (DEBUG)` in your program.
 
 The runner finds these declarations by content, independently of line number.
-You can insert comments or declarations before or between them. It changes all
+You can insert comments or declarations before them, or between the two-line
+form's declarations. Either form is matched without regard to case. It changes all
 matching `DEBUG` parameters in the source, including ones in separate subroutines,
 only in a generated `.f` copy in the build folder. Comments and quoted text are
 left alone. Your editable source keeps its contents and line endings. Includes

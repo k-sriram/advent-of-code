@@ -305,14 +305,22 @@ def configured_source(source, folder, debug):
         if re.fullmatch(rb" {6}LOGICAL[ \t]+DEBUG[ \t]*(?:!.*)?\r?\n?", line, re.I):
             declaration = True
         match = re.fullmatch(
-            rb"( {6}PARAMETER[ \t]*\([ \t]*DEBUG[ \t]*=[ \t]*)(\.(?:TRUE|FALSE)\.)([ \t]*\)[ \t]*(?:!.*)?\r?\n?)",
+            rb"( {6}[ \t]*LOGICAL[ \t]*,[ \t]*PARAMETER[ \t]*::[ \t]*DEBUG[ \t]*=[ \t]*)"
+            rb"(\.(?:TRUE|FALSE)\.)([ \t]*(?:!.*)?\r?\n?)",
             line, re.I)
+        if match:
+            declaration = True
+        else:
+            match = re.fullmatch(
+                rb"( {6}PARAMETER[ \t]*\([ \t]*DEBUG[ \t]*=[ \t]*)(\.(?:TRUE|FALSE)\.)([ \t]*\)[ \t]*(?:!.*)?\r?\n?)",
+                line, re.I)
         if match:
             parameters.append((index, match))
     if not declaration or not parameters:
         if debug:
             raise AocError(f"{source.name}: --debug requires standalone 'LOGICAL DEBUG' "
-                           "and 'PARAMETER (DEBUG = .FALSE.)' declarations in fixed form.")
+                           "and 'PARAMETER (DEBUG = .FALSE.)' declarations, or "
+                           "'LOGICAL, PARAMETER :: DEBUG = .FALSE.', in fixed form.")
         return source
     value = b".TRUE." if debug else b".FALSE."
     for index, match in parameters:
